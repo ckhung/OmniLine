@@ -1,5 +1,7 @@
 # OmniLine
 
+Use LINE anywhere, through any browser (including lynx and w3m), on any device!
+
 OmniLine is a local user interface for LINE, a popular messaging app in Taiwan. Authentication and communication are provided by [OkLine](https://nicedayzc.github.io/OkLine/), created by NiceDayZc.
 
 OmniLine has three frontends:
