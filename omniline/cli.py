@@ -17,13 +17,15 @@ def write_csv(chats: list[uflChat], stream: Any = sys.stdout) -> None:
     out = csv.writer(stream, lineterminator="\n")
     out.writerow(["id", "name", "kind", "last_message_time", "unread_count"])
     for chat in chats:
-        out.writerow([
-            chat.id,
-            chat.name,
-            chat.kind,
-            chat.last_message_time,
-            "" if chat.unread_count is None else chat.unread_count,
-        ])
+        out.writerow(
+            [
+                chat.id,
+                chat.name,
+                chat.kind,
+                chat.last_message_time,
+                "" if chat.unread_count is None else chat.unread_count,
+            ]
+        )
 
 
 def write_json(chats: list[uflChat], stream: Any = sys.stdout) -> None:
@@ -59,7 +61,9 @@ def run_list(api: Any, args: Namespace, stream: Any = sys.stdout) -> int:
     return 0
 
 
-def run_history(api: Any, args: Namespace, stream: Any = sys.stdout, error: Any = sys.stderr) -> int:
+def run_history(
+    api: Any, args: Namespace, stream: Any = sys.stdout, error: Any = sys.stderr
+) -> int:
     if args.n < 1:
         raise ValueError("-n must be positive")
     matches = find_chats(list_chats(api), args.needle)

@@ -109,9 +109,7 @@ def chat_event_mids(message: uflMessage) -> list[str]:
     return [value for value in values if isinstance(value, str) and value.startswith("u")]
 
 
-def message_display_text(
-    message: uflMessage, names: dict[str, str] | None = None
-) -> str:
+def message_display_text(message: uflMessage, names: dict[str, str] | None = None) -> str:
     """Return an informative fallback for non-text messages."""
     metadata = message.raw.get("contentMetadata", {})
     if isinstance(metadata, dict):
@@ -125,7 +123,9 @@ def message_display_text(
             location = message.raw.get("location") or {}
             if isinstance(location, dict):
                 return "📍 " + " — ".join(
-                    value for value in (location.get("title"), location.get("address")) if value
+                    value
+                    for value in (location.get("title"), location.get("address"))
+                    if value
                 )
             return "[location]"
         if message.content_type == 14:
@@ -176,11 +176,13 @@ def reaction_details(message: uflMessage) -> list[dict[str, Any]]:
         if name is None and isinstance(value, str) and value.upper() in REACTION_TYPES:
             name = value.upper()
         if name:
-            details.append({
-                "name": name,
-                "symbol": REACTION_SYMBOLS[name],
-                "from_mid": reaction.get("fromUserMid"),
-            })
+            details.append(
+                {
+                    "name": name,
+                    "symbol": REACTION_SYMBOLS[name],
+                    "from_mid": reaction.get("fromUserMid"),
+                }
+            )
     return details
 
 
@@ -226,18 +228,23 @@ def media_reference(message: uflMessage) -> dict[str, str] | None:
             pass
     name = metadata.get("FILE_NAME") or metadata.get("fileName") or f"{kind}-{message.id}"
     extension = str(media_info.get("extension") or "").lower()
-    mime = metadata.get("MIME_TYPE") or metadata.get("mimeType") or {
-        "jpeg": "image/jpeg",
-        "jpg": "image/jpeg",
-        "png": "image/png",
-        "gif": "image/gif",
-        "webp": "image/webp",
-    }.get(extension) or {
-        "image": "image/*",
-        "video": "video/*",
-        "audio": "audio/*",
-        "file": "application/octet-stream",
-    }[kind]
+    mime = (
+        metadata.get("MIME_TYPE")
+        or metadata.get("mimeType")
+        or {
+            "jpeg": "image/jpeg",
+            "jpg": "image/jpeg",
+            "png": "image/png",
+            "gif": "image/gif",
+            "webp": "image/webp",
+        }.get(extension)
+        or {
+            "image": "image/*",
+            "video": "video/*",
+            "audio": "audio/*",
+            "file": "application/octet-stream",
+        }[kind]
+    )
     return {"kind": kind, "sid": sid, "oid": oid, "name": str(name), "mime": str(mime)}
 
 
@@ -247,9 +254,8 @@ def download_media(api: Any, message: uflMessage) -> tuple[bytes, dict[str, str]
     if reference is None:
         raise ValueError("message has no downloadable media reference")
     if (
-        (message.raw.get("chunks") or (message.raw.get("contentMetadata") or {}).get("ENC_KM"))
-        and hasattr(api.e2ee, "download_sealed_media")
-    ):
+        message.raw.get("chunks") or (message.raw.get("contentMetadata") or {}).get("ENC_KM")
+    ) and hasattr(api.e2ee, "download_sealed_media"):
         result = api.e2ee.download_sealed_media(message.raw, info=True)
         data, info = result if isinstance(result, tuple) else (result, {})
         if isinstance(info, dict):
@@ -272,7 +278,9 @@ def message_boxes_by_id(api: Any, ids: list[str]) -> dict[str, dict[str, Any]]:
             raise RuntimeError("LINE returned invalid message-box data")
         batch = result.get("messageBoxesByIds", result.get("messageBoxes", {})) or {}
         if isinstance(batch, dict):
-            boxes.update({str(mid): box for mid, box in batch.items() if isinstance(box, dict)})
+            boxes.update(
+                {str(mid): box for mid, box in batch.items() if isinstance(box, dict)}
+            )
         else:
             boxes.update(
                 {

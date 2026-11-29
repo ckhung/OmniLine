@@ -163,7 +163,9 @@ def load_config(explicit: str | None = None, tui_theme_file: str | None = None) 
         if explicit_path
         else [user_home() / ".omniline/config.toml", distribution, packaged]
     )
-    path = next((candidate for candidate in candidates if candidate and candidate.exists()), None)
+    path = next(
+        (candidate for candidate in candidates if candidate and candidate.exists()), None
+    )
     data = _read(path) if path else {}
     base = path.parent if path else Path.cwd()
     paths = _table(data, "paths")
@@ -186,6 +188,7 @@ def load_config(explicit: str | None = None, tui_theme_file: str | None = None) 
             raise ValueError("theme_file must be a string")
         theme = expand_user_path(value)
         return theme if theme.is_absolute() else base / theme
+
     tui_theme = theme_path(tui)
     if tui_theme_file:
         tui_theme = expand_user_path(tui_theme_file)
@@ -197,10 +200,18 @@ def load_config(explicit: str | None = None, tui_theme_file: str | None = None) 
     ):
         raise ValueError("[shared].pinned_chats must be a list of strings")
     history_value = shared.get("history_limit", 50)
-    if isinstance(history_value, bool) or not isinstance(history_value, int) or history_value < 1:
+    if (
+        isinstance(history_value, bool)
+        or not isinstance(history_value, int)
+        or history_value < 1
+    ):
         raise ValueError("[shared].history_limit must be a positive integer")
     compose_height = tui.get("compose_height", 3)
-    if isinstance(compose_height, bool) or not isinstance(compose_height, int) or compose_height < 1:
+    if (
+        isinstance(compose_height, bool)
+        or not isinstance(compose_height, int)
+        or compose_height < 1
+    ):
         raise ValueError("[tui].compose_height must be a positive integer")
     access_log_value = web.get("access_log", "access.log")
     if not isinstance(access_log_value, str):

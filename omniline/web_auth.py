@@ -104,7 +104,9 @@ def require_csrf_token() -> None:
         abort(400, description="invalid request token")
 
 
-def _load_auth_files(directory: Path, password_file: Path | None = None) -> tuple[bytes, bytes]:
+def _load_auth_files(
+    directory: Path, password_file: Path | None = None
+) -> tuple[bytes, bytes]:
     password_hash = _private_file(password_file or directory / PASSWORD_FILE)
     session_secret = _private_file(directory / SESSION_SECRET_FILE)
     if not password_hash or not session_secret:
@@ -200,7 +202,10 @@ def install_auth(
             # The access log is therefore the single shared rate-limit state.
             # If multiple workers are introduced, use a transactional shared
             # store such as SQLite or Redis instead of parsing this file.
-            if _failed_attempts(access_log_path, failed_attempt_window_seconds) >= max_failed_attempts:
+            if (
+                _failed_attempts(access_log_path, failed_attempt_window_seconds)
+                >= max_failed_attempts
+            ):
                 _log_attempt(access_log_path, "blocked", request.remote_addr)
                 return redirect(url_for("login", blocked="1"), code=303)
             password_hash, _ = _load_auth_files(directory, selected_password_file)

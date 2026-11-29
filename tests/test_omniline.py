@@ -56,32 +56,44 @@ class FakeApi:
 
     def get_contacts(self, mids: list[str]) -> dict:
         assert mids == [CONTACT_MID]
-        return {"contacts": {CONTACT_MID: {"contact": {
-            "mid": CONTACT_MID,
-            "displayName": "Alice",
-            "displayNameOverridden": "Alice (work)",
-        }}}}
+        return {
+            "contacts": {
+                CONTACT_MID: {
+                    "contact": {
+                        "mid": CONTACT_MID,
+                        "displayName": "Alice",
+                        "displayNameOverridden": "Alice (work)",
+                    }
+                }
+            }
+        }
 
     def get_all_chat_mids(self) -> dict:
         return {"memberChatMids": [GROUP_MID], "invitedChatMids": [GROUP_MID]}
 
     def get_chats(self, mids: list[str]) -> dict:
         assert mids == [GROUP_MID]
-        return {"chats": [{
-            "chatMid": GROUP_MID,
-            "chatName": "Hiking",
-            "extra": {"groupExtra": {"memberMids": [CONTACT_MID, "u" + "3" * 32]}},
-        }]}
+        return {
+            "chats": [
+                {
+                    "chatMid": GROUP_MID,
+                    "chatName": "Hiking",
+                    "extra": {"groupExtra": {"memberMids": [CONTACT_MID, "u" + "3" * 32]}},
+                }
+            ]
+        }
 
     def get_message_boxes_by_ids(self, ids: list[str], **kwargs: Any) -> Any:
         assert ids == [CONTACT_MID, GROUP_MID]
-        return {"messageBoxesByIds": {
-            CONTACT_MID: {
-                "unreadCount": 2,
-                "lastDeliveredMessageId": {"deliveredTime": 1700000000000},
-            },
-            GROUP_MID: {"unreadCount": 0},
-        }}
+        return {
+            "messageBoxesByIds": {
+                CONTACT_MID: {
+                    "unreadCount": 2,
+                    "lastDeliveredMessageId": {"deliveredTime": 1700000000000},
+                },
+                GROUP_MID: {"unreadCount": 0},
+            }
+        }
 
     def get_recent_messages(self, mid: str, count: int) -> list[dict]:
         self.recent_calls.append((mid, count))
@@ -134,12 +146,25 @@ def test_sort_chats_orders_each_section_by_latest_message():
     chats = [
         uflContact("old", "Old", last_message_time="2024-01-01T00:00:00+08:00"),
         uflContact("new", "New", last_message_time="2025-01-01T00:00:00+08:00"),
-        uflContact("pinned-old", "Pinned old", last_message_time="2023-01-01T00:00:00+08:00", pinned=True),
-        uflContact("pinned-new", "Pinned new", last_message_time="2026-01-01T00:00:00+08:00", pinned=True),
+        uflContact(
+            "pinned-old",
+            "Pinned old",
+            last_message_time="2023-01-01T00:00:00+08:00",
+            pinned=True,
+        ),
+        uflContact(
+            "pinned-new",
+            "Pinned new",
+            last_message_time="2026-01-01T00:00:00+08:00",
+            pinned=True,
+        ),
     ]
 
     assert [chat.id for chat in sort_chats(chats)] == [
-        "pinned-new", "pinned-old", "new", "old"
+        "pinned-new",
+        "pinned-old",
+        "new",
+        "old",
     ]
 
 
@@ -167,7 +192,9 @@ def test_recent_messages_are_chronological():
         {"id": "old", "createdTime": "100", "text": "old"},
     ]
 
-    assert [message.id for message in recent_messages(api, uflGroup(GROUP_MID, "Hiking"), 2)] == [
+    assert [
+        message.id for message in recent_messages(api, uflGroup(GROUP_MID, "Hiking"), 2)
+    ] == [
         "old",
         "new",
     ]
@@ -186,12 +213,14 @@ def test_recent_messages_marks_failed_decryption_without_fabricating_text():
 
 def test_recent_messages_preserves_chunks_for_sealed_media_without_enc_km():
     api = FakeApi()
-    api.messages = [{
-        "id": "sealed-image",
-        "chunks": ["ciphertext"],
-        "contentType": 1,
-        "contentMetadata": {"e2eeVersion": "2"},
-    }]
+    api.messages = [
+        {
+            "id": "sealed-image",
+            "chunks": ["ciphertext"],
+            "contentType": 1,
+            "contentMetadata": {"e2eeVersion": "2"},
+        }
+    ]
 
     message = recent_messages(api, uflGroup(GROUP_MID, "Hiking"), 1)[0]
 

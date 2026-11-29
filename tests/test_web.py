@@ -98,9 +98,11 @@ class WebApi:
         return [CONTACT_MID]
 
     def get_contacts(self, mids: list[str]) -> dict:
-        return {"contacts": {CONTACT_MID: {"contact": {
-            "mid": CONTACT_MID, "displayName": "Alice"
-        }}}}
+        return {
+            "contacts": {
+                CONTACT_MID: {"contact": {"mid": CONTACT_MID, "displayName": "Alice"}}
+            }
+        }
 
     def get_all_chat_mids(self) -> dict:
         return {"memberChatMids": [GROUP_MID], "invitedChatMids": []}
@@ -112,17 +114,25 @@ class WebApi:
         return {"messageBoxesByIds": {mid: {} for mid in ids}}
 
     def get_recent_messages(self, mid: str, count: int) -> list[dict]:
-        return [{
-            "id": MESSAGE_ID,
-            "from": CONTACT_MID,
-            "createdTime": "100",
-            "text": "hello",
-            "contentType": 0,
-            "reactions": [
-                {"fromUserMid": CONTACT_MID, "reactionType": {"predefinedReactionType": 3}},
-                {"fromUserMid": "u" + "3" * 32, "reactionType": {"predefinedReactionType": 2}},
-            ],
-        }]
+        return [
+            {
+                "id": MESSAGE_ID,
+                "from": CONTACT_MID,
+                "createdTime": "100",
+                "text": "hello",
+                "contentType": 0,
+                "reactions": [
+                    {
+                        "fromUserMid": CONTACT_MID,
+                        "reactionType": {"predefinedReactionType": 3},
+                    },
+                    {
+                        "fromUserMid": "u" + "3" * 32,
+                        "reactionType": {"predefinedReactionType": 2},
+                    },
+                ],
+            }
+        ]
 
     def send_chat_checked(self, chat_mid: str, last_message_id: str) -> None:
         pass
@@ -162,9 +172,7 @@ def test_web_message_forms_send_reply_and_react(tmp_path: Path) -> None:
     assert b"Alice:" in details.data
     assert b"LOVE" in details.data
     assert b'id="reaction-form"' not in details.data
-    assert "❤️ LOVE".encode() in client.get(
-        f"/chat/{GROUP_MID}?react_to={MESSAGE_ID}"
-    ).data
+    assert "❤️ LOVE".encode() in client.get(f"/chat/{GROUP_MID}?react_to={MESSAGE_ID}").data
 
     with client.session_transaction() as state:
         csrf_token = state["csrf_token"]
@@ -190,7 +198,12 @@ def test_web_message_forms_send_reply_and_react(tmp_path: Path) -> None:
     assert response.status_code == 303
     response = client.post(
         f"/chat/{GROUP_MID}/react",
-        data={"csrf_token": csrf_token, "message_id": MESSAGE_ID, "cancel": "1", "theme": "dark"},
+        data={
+            "csrf_token": csrf_token,
+            "message_id": MESSAGE_ID,
+            "cancel": "1",
+            "theme": "dark",
+        },
     )
     assert response.status_code == 303
     response = client.post(

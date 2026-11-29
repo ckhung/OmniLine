@@ -127,7 +127,9 @@ def create_app(
         selected = next((chat for chat in available if chat.id == chat_id), None)
         if selected is None and chat_id[:1].lower() == "u":
             result = backend().get_contacts([chat_id])
-            data = (result.get("contacts", {}) if isinstance(result, dict) else {}).get(chat_id)
+            data = (result.get("contacts", {}) if isinstance(result, dict) else {}).get(
+                chat_id
+            )
             if isinstance(data, dict):
                 selected = uflContact.from_okline(Contact.from_dict(data), {})
         if selected is None:
@@ -189,8 +191,7 @@ def create_app(
             "profile_picture_url": profile_picture_url,
             "reaction_summary": reaction_summary,
             "reaction_choices": tuple(
-                {"name": name, "symbol": REACTION_SYMBOLS[name]}
-                for name in REACTION_TYPES
+                {"name": name, "symbol": REACTION_SYMBOLS[name]} for name in REACTION_TYPES
             ),
             "csrf_token": ensure_csrf_token,
         }
@@ -243,9 +244,7 @@ def create_app(
             messages = list(recent_messages(backend(), selected, load_config().history_limit))
             unread_count = selected.unread_count or 0
             mark_chat_read(backend(), selected, messages)
-            mids = {
-                message.from_mid for message in messages if message.from_mid
-            }
+            mids = {message.from_mid for message in messages if message.from_mid}
             for message in messages:
                 mids.update(chat_event_mids(message))
                 mids.update(
@@ -265,29 +264,51 @@ def create_app(
                 if sticker_reference(message) is not None
             }
             reply_target = next(
-                (message for message in messages if message.id == request.args.get("reply_to")),
+                (
+                    message
+                    for message in messages
+                    if message.id == request.args.get("reply_to")
+                ),
                 None,
             )
             reaction_target = next(
-                (message for message in messages if message.id == request.args.get("react_to")),
+                (
+                    message
+                    for message in messages
+                    if message.id == request.args.get("react_to")
+                ),
                 None,
             )
             reaction_details_target = next(
-                (message for message in messages if message.id == request.args.get("show_reactions")),
+                (
+                    message
+                    for message in messages
+                    if message.id == request.args.get("show_reactions")
+                ),
                 None,
             )
             unsend_target = next(
-                (message for message in messages if message.id == request.args.get("unsend_to")),
+                (
+                    message
+                    for message in messages
+                    if message.id == request.args.get("unsend_to")
+                ),
                 None,
             )
             details_target = reaction_details_target or reaction_target
             shown_reaction_details = reaction_details(details_target) if details_target else []
             self_mid = getattr(getattr(backend(), "tokens", None), "mid", None)
             return render_template(
-                "index.html", chats=available, selected=selected,
-                messages=messages, sender_names=names, media_messages=media_messages,
-                sticker_messages=sticker_messages, unread_count=unread_count,
-                reply_target=reply_target, reaction_target=reaction_target,
+                "index.html",
+                chats=available,
+                selected=selected,
+                messages=messages,
+                sender_names=names,
+                media_messages=media_messages,
+                sticker_messages=sticker_messages,
+                unread_count=unread_count,
+                reply_target=reply_target,
+                reaction_target=reaction_target,
                 unsend_target=unsend_target,
                 reaction_details=shown_reaction_details,
                 reaction_details_message_id=details_target.id if details_target else None,

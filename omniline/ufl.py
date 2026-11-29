@@ -132,13 +132,17 @@ class uflChat(ABC):  # noqa: N801 - public name intentionally follows the design
         return False
 
     def to_dict(self, *, full: bool = False) -> dict[str, Any]:
-        result = dict(self.__dict__) if full else {
-            "id": self.id,
-            "name": self.name,
-            "kind": self.kind,
-            "last_message_time": self.last_message_time,
-            "unread_count": self.unread_count,
-        }
+        result = (
+            dict(self.__dict__)
+            if full
+            else {
+                "id": self.id,
+                "name": self.name,
+                "kind": self.kind,
+                "last_message_time": self.last_message_time,
+                "unread_count": self.unread_count,
+            }
+        )
         result["kind"] = self.kind
         return result
 
@@ -214,8 +218,11 @@ class uflMessage:  # noqa: N801 - public name intentionally follows the design b
         text = message.get("text")
         content_type = int(message.get("contentType", 0) or 0)
         availability = (
-            "readable" if text is not None else
-            "encrypted" if message.get("chunks") else "unsupported"
+            "readable"
+            if text is not None
+            else "encrypted"
+            if message.get("chunks")
+            else "unsupported"
         )
         return cls(
             id=str(message.get("id", "")),

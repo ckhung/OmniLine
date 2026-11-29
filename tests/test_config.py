@@ -39,9 +39,7 @@ def test_load_config_resolves_theme_files_relative_to_config(tmp_path: Path) -> 
 def test_save_pinned_chats_updates_only_the_shared_pin_line(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text(
-        '# retain this comment\n[shared]\n'
-        'pinned_chats = ["C1"]\n'
-        'timezone = "Asia/Taipei"\n',
+        '# retain this comment\n[shared]\npinned_chats = ["C1"]\ntimezone = "Asia/Taipei"\n',
         encoding="utf-8",
     )
 
@@ -70,9 +68,9 @@ def test_init_user_directory_does_not_overwrite_without_force(tmp_path: Path) ->
 def test_invalid_config_types_raise_user_facing_errors(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text(
-        '[paths]\ntokens_file = 7\n'
-        '[shared]\npinned_chats = []\nhistory_limit = 50\n'
-        '[tui]\nsend_confirmation = true\n',
+        "[paths]\ntokens_file = 7\n"
+        "[shared]\npinned_chats = []\nhistory_limit = 50\n"
+        "[tui]\nsend_confirmation = true\n",
         encoding="utf-8",
     )
 
@@ -80,8 +78,7 @@ def test_invalid_config_types_raise_user_facing_errors(tmp_path: Path) -> None:
         load_config(str(config))
 
     config.write_text(
-        '[shared]\npinned_chats = []\nhistory_limit = 50\n'
-        '[tui]\ncompose_height = 0\n',
+        "[shared]\npinned_chats = []\nhistory_limit = 50\n[tui]\ncompose_height = 0\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="compose_height must be a positive integer"):

@@ -287,11 +287,7 @@ class TuiState:
             return
         reply_id = self.reply_targets.get(self.content_cursor_line)
         is_new_message = self.content_cursor_line == len(self.content_lines) - 1
-        if (
-            not reply_id
-            and not is_new_message
-            and self.config.tui_send_only_on_fixed_lines
-        ):
+        if not reply_id and not is_new_message and self.config.tui_send_only_on_fixed_lines:
             return
         self.compose_mode = "reply" if reply_id else "new"
         self.compose_confirm = False
@@ -440,14 +436,10 @@ class TuiState:
             self.content_offset = min(self.content_cursor_line, maximum)
         elif direction < 0:
             # Backward search: keep the match at the bottom for the same reason.
-            self.content_offset = min(
-                max(0, self.content_cursor_line - height + 1), maximum
-            )
+            self.content_offset = min(max(0, self.content_cursor_line - height + 1), maximum)
         else:
             # The initial match is the newest one; show it at the bottom.
-            self.content_offset = min(
-                max(0, self.content_cursor_line - height + 1), maximum
-            )
+            self.content_offset = min(max(0, self.content_cursor_line - height + 1), maximum)
 
     def content_cursor_position(self) -> Point | None:
         if self.mode != "content":
@@ -504,7 +496,9 @@ class TuiState:
                     else names.get(message.from_mid or "", message.from_mid or "?")
                 )
                 timestamp = (
-                    datetime.fromtimestamp(message.created_time / 1000, TAIPEI).strftime("%H:%M ")
+                    datetime.fromtimestamp(message.created_time / 1000, TAIPEI).strftime(
+                        "%H:%M "
+                    )
                     if message.created_time is not None
                     else "      "
                 )
@@ -527,9 +521,7 @@ class TuiState:
                 box_width = max(1, max(get_cwidth(line) for line in wrapped))
                 for line in wrapped:
                     box = line + " " * (box_width - get_cwidth(line))
-                    lines.append(
-                        [("", " " * (width - box_width)), ("class:own-box", box)]
-                    )
+                    lines.append([("", " " * (width - box_width)), ("class:own-box", box)])
             else:
                 for part in text.splitlines() or [""]:
                     wrapped = textwrap.wrap(part, width=text_width) or [""]
@@ -547,14 +539,20 @@ class TuiState:
     def list_fragments(self) -> list[tuple[str, str]]:
         favorites = self.pinned
         ordinary = self.ordinary
-        visible = ordinary[self.ordinary_offset : self.ordinary_offset + self.visible_ordinary_rows()]
+        visible = ordinary[
+            self.ordinary_offset : self.ordinary_offset + self.visible_ordinary_rows()
+        ]
         rows = favorites + visible
         first_ordinary = len(favorites) + self.ordinary_offset
         width = max(12, get_app().output.get_size().columns // 3)
         name_width = max(1, width - 4)
         fragments: list[tuple[str, str]] = []
         for local_index, chat in enumerate(rows):
-            global_index = local_index if local_index < len(favorites) else first_ordinary + local_index - len(favorites)
+            global_index = (
+                local_index
+                if local_index < len(favorites)
+                else first_ordinary + local_index - len(favorites)
+            )
             name, name_padding = fit_display_name(chat.name or chat.id, name_width)
             count_field = format_unread_count(chat.unread_count)
             selected = global_index == self.cursor
@@ -575,7 +573,6 @@ class TuiState:
                 fragments.append((style, count_field + name + name_padding + "\n"))
         return fragments or [("class:dim", "(no chats)\n")]
 
-
     def profile_fragments(self) -> list[tuple[str, str]]:
         chat = self.selected_chat or self.current_chat
         if chat is None:
@@ -592,7 +589,13 @@ class TuiState:
                 if info[label]:
                     lines.append(("", f"{label.replace('_', ' ')}: {info[label]}\n"))
         else:
-            for label in ("user_id", "phonetic_name", "region_code", "picture_status", "picture_path"):
+            for label in (
+                "user_id",
+                "phonetic_name",
+                "region_code",
+                "picture_status",
+                "picture_path",
+            ):
                 if info[label]:
                     lines.append(("", f"{label.replace('_', ' ')}: {info[label]}\n"))
             if info["status_message"]:
@@ -628,7 +631,8 @@ class TuiState:
                 for match_start, match_end, _ in line_matches:
                     if match_start < end_position and match_end > position:
                         boundaries.update(
-                            bound for bound in (match_start, match_end)
+                            bound
+                            for bound in (match_start, match_end)
                             if position <= bound <= end_position
                         )
                 ordered = sorted(boundaries)
@@ -680,28 +684,36 @@ def _key_bindings(
     """Bind keys by active panel; profile mode intentionally has no navigation."""
     keys = KeyBindings()
     list_active = Condition(
-        lambda: state.search_mode is None
-        and state.compose_mode is None
-        and not state.reaction_mode
-        and state.mode == "list"
+        lambda: (
+            state.search_mode is None
+            and state.compose_mode is None
+            and not state.reaction_mode
+            and state.mode == "list"
+        )
     )
     content_active = Condition(
-        lambda: state.search_mode is None
-        and state.compose_mode is None
-        and not state.reaction_mode
-        and state.mode == "content"
+        lambda: (
+            state.search_mode is None
+            and state.compose_mode is None
+            and not state.reaction_mode
+            and state.mode == "content"
+        )
     )
     panel_active = Condition(
-        lambda: state.search_mode is None
-        and state.compose_mode is None
-        and not state.reaction_mode
-        and state.mode in {"list", "content", "profile"}
+        lambda: (
+            state.search_mode is None
+            and state.compose_mode is None
+            and not state.reaction_mode
+            and state.mode in {"list", "content", "profile"}
+        )
     )
     searchable = Condition(
-        lambda: state.search_mode is None
-        and state.compose_mode is None
-        and not state.reaction_mode
-        and state.mode in {"list", "content"}
+        lambda: (
+            state.search_mode is None
+            and state.compose_mode is None
+            and not state.reaction_mode
+            and state.mode in {"list", "content"}
+        )
     )
     reaction_active = Condition(lambda: state.reaction_mode)
 
@@ -797,9 +809,7 @@ def _key_bindings(
                     state.invalidate()
                     return
                 state.status_error = None
-                await run_in_terminal(
-                    lambda: _open_media(viewer, data, reference["name"])
-                )
+                await run_in_terminal(lambda: _open_media(viewer, data, reference["name"]))
                 event.app.invalidate()
             else:
                 url = state.current_content_url()
@@ -860,9 +870,11 @@ def _key_bindings(
     @keys.add(
         "P",
         filter=Condition(
-            lambda: state.search_mode is None
-            and state.compose_mode is None
-            and state.mode == "profile"
+            lambda: (
+                state.search_mode is None
+                and state.compose_mode is None
+                and state.mode == "profile"
+            )
         ),
     )
     def _toggle_pin(event: Any) -> None:
@@ -901,10 +913,12 @@ def _key_bindings(
     @keys.add(
         "q",
         filter=Condition(
-            lambda: state.search_mode is None
-            and state.compose_mode is None
-            and not state.reaction_mode
-            and state.mode in {"list", "content"}
+            lambda: (
+                state.search_mode is None
+                and state.compose_mode is None
+                and not state.reaction_mode
+                and state.mode in {"list", "content"}
+            )
         ),
     )
     def _quit_or_back(event: Any) -> None:
@@ -929,7 +943,9 @@ def run_tui(api: Any, config: AppConfig | None = None) -> int:
         chat.pinned = chat.id in config.pinned_chats
     state = TuiState(api=api, chats=chats, config=config)
     list_window = Window(
-        FormattedTextControl(cast(Any, state.list_fragments), focusable=True, show_cursor=False),
+        FormattedTextControl(
+            cast(Any, state.list_fragments), focusable=True, show_cursor=False
+        ),
         width=Dimension(weight=1),
         wrap_lines=False,
         style="class:list-panel",
@@ -961,17 +977,25 @@ def run_tui(api: Any, config: AppConfig | None = None) -> int:
         FormattedTextControl(lambda: [("class:status", state.status_text())]),
         height=1,
     )
-    body = HSplit([
-        VSplit([
-            list_window,
-            Window(char="|", width=Dimension.exact(1), style="class:divider"),
-            content_window,
-        ]),
-        Window(FormattedTextControl(lambda: []), height=0),
-        ConditionalContainer(search_window, Condition(lambda: state.search_mode is not None)),
-        ConditionalContainer(compose_window, Condition(lambda: state.compose_mode is not None)),
-        status_window,
-    ])
+    body = HSplit(
+        [
+            VSplit(
+                [
+                    list_window,
+                    Window(char="|", width=Dimension.exact(1), style="class:divider"),
+                    content_window,
+                ]
+            ),
+            Window(FormattedTextControl(lambda: []), height=0),
+            ConditionalContainer(
+                search_window, Condition(lambda: state.search_mode is not None)
+            ),
+            ConditionalContainer(
+                compose_window, Condition(lambda: state.compose_mode is not None)
+            ),
+            status_window,
+        ]
+    )
     style = Style.from_dict(config.tui_theme)
     application: Application[None] = Application(
         layout=Layout(body, focused_element=list_window),
