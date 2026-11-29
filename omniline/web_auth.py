@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, redirect, request, session, url_for
+from flask import Flask, abort, redirect, request, session, url_for
 
 from .paths import expand_user_path, user_home
 
@@ -85,6 +85,23 @@ def verify_password(password: str, encoded: bytes) -> bool:
     except (ValueError, UnicodeError, TypeError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def ensure_csrf_token() -> str:
+    """Return the session-bound CSRF token, creating it when necessary."""
+    token = session.get("csrf_token")
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+def require_csrf_token() -> None:
+    """Reject a state-changing request without the session's CSRF token."""
+    expected = session.get("csrf_token")
+    supplied = request.form.get("csrf_token", "")
+    if not isinstance(expected, str) or not hmac.compare_digest(supplied, expected):
+        abort(400, description="invalid request token")
 
 
 def _load_auth_files(directory: Path, password_file: Path | None = None) -> tuple[bytes, bytes]:
@@ -192,6 +209,7 @@ def install_auth(
                 session.clear()
                 session.permanent = True
                 session["authenticated"] = True
+                ensure_csrf_token()
                 return redirect(url_for("index"))
             _log_attempt(access_log_path, "failure", request.remote_addr)
             return redirect(url_for("login", failed="1"), code=303)

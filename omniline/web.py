@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, Response, abort, render_template, request
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -17,21 +16,30 @@ from okline.entities import Contact
 from okline.exceptions import LineApiError
 
 from .chat_service import (
+    REACTION_SYMBOLS,
+    REACTION_TYPES,
+    cancel_reaction,
+    chat_event_mids,
     download_media,
     list_chats,
     mark_chat_read,
     media_reference,
+    message_boxes_by_id,
     message_display_text,
+    react_message,
+    reaction_details,
+    reaction_summary,
     recent_messages,
     resolve_contact_names,
+    send_message,
     sticker_reference,
+    unsend_message,
+    url_matches,
 )
 from .config import load_config
 from .paths import expand_user_path, user_home
-from .ufl import TAIPEI, sort_chats, uflChat, uflContact
-from .web_auth import initialize_auth, install_auth
-
-URL_PATTERN = re.compile(r"https?://[^\s<]+")
+from .ufl import TAIPEI, profile_info, sort_chats, uflChat, uflContact
+from .web_auth import ensure_csrf_token, initialize_auth, install_auth, require_csrf_token
 
 
 def _error_logger(path: Path) -> logging.Logger:
@@ -109,6 +117,7 @@ def create_app(
 
     def chats() -> list[uflChat]:
         result = list_chats(backend())
+        app.config["OMNILINE_CHAT_IDS"] = [chat.id for chat in result]
         config = load_config()
         for chat in result:
             chat.pinned = chat.id in config.pinned_chats
@@ -131,6 +140,17 @@ def create_app(
         group_extra = extra.get("groupExtra", {}) if isinstance(extra, dict) else {}
         values = group_extra.get("memberMids", []) if isinstance(group_extra, dict) else []
         return [str(mid) for mid in values if mid]
+
+    def profile_picture_url(chat: uflChat) -> str | None:
+        raw = getattr(chat, "raw", {})
+        path = raw.get("picturePath") if isinstance(raw, dict) else None
+        if not isinstance(path, str) or not path:
+            return None
+        if path.startswith("http://") or path.startswith("https://"):
+            return path
+        return "https://profile.line-scdn.net" + (
+            path if path.startswith("/") else f"/r/talk/m/{path}"
+        )
 
     def service_error(exc: Exception, *, media: bool = False):
         api = app.config.get("OMNILINE_API")
@@ -165,6 +185,14 @@ def create_app(
         return {
             "theme": "light" if request.args.get("theme") == "light" else "dark",
             "message_display_text": message_display_text,
+            "profile_info": profile_info,
+            "profile_picture_url": profile_picture_url,
+            "reaction_summary": reaction_summary,
+            "reaction_choices": tuple(
+                {"name": name, "symbol": REACTION_SYMBOLS[name]}
+                for name in REACTION_TYPES
+            ),
+            "csrf_token": ensure_csrf_token,
         }
 
     @app.route("/")
@@ -174,17 +202,58 @@ def create_app(
         except (LineApiError, OSError, RuntimeError, ValueError) as exc:
             return service_error(exc)
 
+    @app.route("/notifications")
+    def notifications():
+        """Return a small authenticated unread-count snapshot for polling."""
+        try:
+            chat_ids = app.config.get("OMNILINE_CHAT_IDS")
+            if not chat_ids:
+                chat_list = chats()
+                snapshot = [
+                    {
+                        "id": chat.id,
+                        "unread_count": chat.unread_count or 0,
+                        "last_message_time": chat.last_message_time,
+                    }
+                    for chat in chat_list
+                ]
+            else:
+                boxes = message_boxes_by_id(backend(), chat_ids)
+                snapshot = [
+                    {
+                        "id": chat_id,
+                        "unread_count": uflChat.unread_from_box(boxes.get(chat_id)) or 0,
+                        "last_message_time": uflChat.last_time_from_box(boxes.get(chat_id)),
+                    }
+                    for chat_id in chat_ids
+                ]
+            return jsonify(
+                chats=snapshot,
+                total_unread=sum(item["unread_count"] for item in snapshot),
+            )
+        except (LineApiError, OSError, RuntimeError, ValueError) as exc:
+            service_error(exc)
+            return jsonify(error="notifications unavailable"), 503
+
     @app.route("/chat/<path:chat_id>")
     def chat_view(chat_id: str):
         try:
             available = chats()
             selected = selected_chat(chat_id, available)
             messages = list(recent_messages(backend(), selected, load_config().history_limit))
-            messages.sort(key=lambda message: message.created_time or -1)
             unread_count = selected.unread_count or 0
             mark_chat_read(backend(), selected, messages)
-            mids = sorted({message.from_mid for message in messages if message.from_mid})
-            names = resolve_contact_names(backend(), mids)
+            mids = {
+                message.from_mid for message in messages if message.from_mid
+            }
+            for message in messages:
+                mids.update(chat_event_mids(message))
+                mids.update(
+                    detail["from_mid"]
+                    for detail in reaction_details(message)
+                    if detail.get("from_mid")
+                )
+            names = resolve_contact_names(backend(), sorted(mids))
             media_messages = {
                 message.id: media_reference(message)
                 for message in messages
@@ -195,13 +264,110 @@ def create_app(
                 for message in messages
                 if sticker_reference(message) is not None
             }
+            reply_target = next(
+                (message for message in messages if message.id == request.args.get("reply_to")),
+                None,
+            )
+            reaction_target = next(
+                (message for message in messages if message.id == request.args.get("react_to")),
+                None,
+            )
+            reaction_details_target = next(
+                (message for message in messages if message.id == request.args.get("show_reactions")),
+                None,
+            )
+            unsend_target = next(
+                (message for message in messages if message.id == request.args.get("unsend_to")),
+                None,
+            )
+            details_target = reaction_details_target or reaction_target
+            shown_reaction_details = reaction_details(details_target) if details_target else []
+            self_mid = getattr(getattr(backend(), "tokens", None), "mid", None)
             return render_template(
                 "index.html", chats=available, selected=selected,
                 messages=messages, sender_names=names, media_messages=media_messages,
                 sticker_messages=sticker_messages, unread_count=unread_count,
+                reply_target=reply_target, reaction_target=reaction_target,
+                unsend_target=unsend_target,
+                reaction_details=shown_reaction_details,
+                reaction_details_message_id=details_target.id if details_target else None,
+                reaction_names=names,
+                user_reacted=any(
+                    detail.get("from_mid") == self_mid for detail in shown_reaction_details
+                ),
+                send_error=request.args.get("send_error"),
+                reaction_error=request.args.get("reaction_error"),
             )
         except (LineApiError, OSError, RuntimeError, ValueError) as exc:
             return service_error(exc)
+
+    def _chat_and_messages(chat_id: str) -> tuple[uflChat, list[Any]]:
+        available = chats()
+        selected = selected_chat(chat_id, available)
+        messages = list(recent_messages(backend(), selected, load_config().history_limit))
+        return selected, messages
+
+    @app.route("/chat/<path:chat_id>/send", methods=["POST"])
+    def send_chat_message(chat_id: str):
+        require_csrf_token()
+        theme = request.form.get("theme") or "dark"
+        try:
+            selected, messages = _chat_and_messages(chat_id)
+            reply_to = request.form.get("reply_to") or None
+            if reply_to and not any(message.id == reply_to for message in messages):
+                abort(404)
+            send_message(backend(), selected, request.form.get("text", ""), reply_to)
+        except (LineApiError, OSError, RuntimeError) as exc:
+            return service_error(exc)
+        except ValueError as exc:
+            return redirect(
+                url_for("chat_view", chat_id=chat_id, theme=theme, send_error=str(exc)),
+                code=303,
+            )
+        return redirect(url_for("chat_view", chat_id=chat_id, theme=theme), code=303)
+
+    @app.route("/chat/<path:chat_id>/react", methods=["POST"])
+    def react_chat_message(chat_id: str):
+        require_csrf_token()
+        theme = request.form.get("theme") or "dark"
+        try:
+            _, messages = _chat_and_messages(chat_id)
+            message_id = request.form.get("message_id", "")
+            if not any(message.id == message_id for message in messages):
+                abort(404)
+            if request.form.get("cancel") == "1":
+                cancel_reaction(backend(), message_id)
+            else:
+                react_message(backend(), message_id, request.form.get("reaction", ""))
+        except (LineApiError, OSError, RuntimeError) as exc:
+            return service_error(exc)
+        except ValueError as exc:
+            return redirect(
+                url_for("chat_view", chat_id=chat_id, theme=theme, reaction_error=str(exc)),
+                code=303,
+            )
+        return redirect(url_for("chat_view", chat_id=chat_id, theme=theme), code=303)
+
+    @app.route("/chat/<path:chat_id>/unsend", methods=["POST"])
+    def unsend_chat_message(chat_id: str):
+        require_csrf_token()
+        theme = request.form.get("theme") or "dark"
+        try:
+            _, messages = _chat_and_messages(chat_id)
+            message_id = request.form.get("message_id", "")
+            message = next((item for item in messages if item.id == message_id), None)
+            self_mid = getattr(getattr(backend(), "tokens", None), "mid", None)
+            if message is None or message.from_mid != self_mid:
+                abort(404)
+            unsend_message(backend(), message_id)
+        except (LineApiError, OSError, RuntimeError) as exc:
+            return service_error(exc)
+        except ValueError as exc:
+            return redirect(
+                url_for("chat_view", chat_id=chat_id, theme=theme, send_error=str(exc)),
+                code=303,
+            )
+        return redirect(url_for("chat_view", chat_id=chat_id, theme=theme), code=303)
 
     @app.route("/chat/<path:chat_id>/profile")
     def chat_profile(chat_id: str):
@@ -272,17 +438,14 @@ def create_app(
         """Turn message URLs into safe, clickable links."""
         parts: list[str] = []
         position = 0
-        for match in URL_PATTERN.finditer(value):
-            parts.append(str(escape(value[position : match.start()])))
-            url = match.group(0).rstrip(".,;:!?)]}")
-            trailing = match.group(0)[len(url) :]
+        for start, end, url in url_matches(value):
+            parts.append(str(escape(value[position:start])))
             href = str(escape(url))
             label = str(escape(url))
             parts.append(
                 f'<a href="{href}" rel="noopener noreferrer" target="_blank">{label}</a>'
             )
-            parts.append(str(escape(trailing)))
-            position = match.end()
+            position = end
         parts.append(str(escape(value[position:])))
         return Markup("".join(parts))
 
@@ -296,12 +459,12 @@ def run_web(
     host: str = "127.0.0.1",
     port: int = 1730,
     *,
-    init_auth: bool = False,
+    passwd: bool = False,
     password_file: str | Path | None = None,
     tokens_file: str | Path | None = None,
 ) -> int:
     """Run the development server or initialize web authentication."""
-    if init_auth:
+    if passwd:
         initialize_auth()
         return 0
     create_app(password_file=password_file, tokens_file=tokens_file).run(host=host, port=port)

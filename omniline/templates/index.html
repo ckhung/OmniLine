@@ -16,14 +16,14 @@
       <form method="post" action="{{ url_for('logout') }}"><button type="submit">Log out</button></form>
     </nav>
   </header>
-  <main class="messenger" data-selected="{{ 'true' if selected else 'false' }}">
+  <main class="messenger" data-selected="{{ 'true' if selected else 'false' }}" data-notifications-url="{{ url_for('notifications') }}">
     <a class="skip-link" href="#conversation-heading">{% if selected %}Jump to conversation{% else %}Choose a conversation{% endif %}</a>
     <section class="chat-list" aria-labelledby="chat-list-heading">
       <h2 id="chat-list-heading">Chats</h2>
       {% if chats %}
       <ul>
         {% for chat in chats %}
-        <li class="chat-row{% if selected and chat.id == selected.id %} selected{% endif %}">
+        <li class="chat-row{% if selected and chat.id == selected.id %} selected{% endif %}" data-chat-id="{{ chat.id }}">
           <a href="{{ url_for('chat_view', chat_id=chat.id, theme=theme) }}">
             <span class="chat-name">{% if chat.pinned %}★ {% endif %}{{ chat.name or chat.id }}</span>
             {% if chat.unread_count %}<strong class="unread">{{ chat.unread_count }}</strong>{% endif %}
@@ -35,10 +35,12 @@
       {% else %}<p class="empty">No conversations.</p>{% endif %}
     </section>
     <section class="conversation" aria-labelledby="conversation-heading">
+      {% if selected and view_mode in ['profile', 'members'] %}
+      <a class="skip-link" href="{{ url_for('chat_view', chat_id=selected.id, theme=theme) }}">← Conversation</a>
+      {% endif %}
       {% if selected %}
       <header class="conversation-header">
         {% if view_mode in ['profile', 'members'] %}
-        <a class="back-link" href="{{ url_for('chat_view', chat_id=selected.id, theme=theme) }}">← Conversation</a>
         {% else %}
         <h2 id="conversation-heading"><a class="conversation-title-link" href="{{ url_for('chat_profile', chat_id=selected.id, theme=theme) }}">{{ selected.name or selected.id }}</a></h2>
         <p>{{ selected.kind }}{% if selected.kind == 'group' %} · <a href="{{ url_for('chat_members', chat_id=selected.id, theme=theme) }}">{{ selected.member_count }} members</a>{% endif %}</p>
@@ -46,13 +48,20 @@
       </header>
       {% if view_mode == 'profile' %}
       <article class="profile-content">
-        <h2 id="conversation-heading">{{ selected.name or selected.id }}</h2>
-        <p><strong>Type:</strong> {{ selected.kind }}</p>
+        {% set info = profile_info(selected) %}
+        {% set avatar = profile_picture_url(selected) %}
+        {% if avatar %}<img class="avatar" src="{{ avatar }}" alt="{{ selected.name or selected.id }} avatar">{% endif %}
+        <h2 id="conversation-heading">{{ info.name }}</h2>
+        <p><strong>Type:</strong> {{ info.kind }}</p>
         {% if selected.kind == 'group' %}
-        <p><strong>Members:</strong> {{ selected.member_count }}</p>
-        {% if selected.raw.get('chatName') %}<p>{{ selected.raw.get('chatName') }}</p>{% endif %}
-        {% elif selected.raw.get('statusMessage') %}
-        <p>{{ selected.raw.get('statusMessage') }}</p>
+        <p><strong>Members:</strong> {{ info.member_count }}</p>
+        {% if info.created_time %}<p><strong>Created:</strong> {{ info.created_time }}</p>{% endif %}
+        {% if info.picture_status %}<p><strong>Picture status:</strong> {{ info.picture_status }}</p>{% endif %}
+        {% else %}
+        {% if info.user_id %}<p><strong>User ID:</strong> {{ info.user_id }}</p>{% endif %}
+        {% if info.phonetic_name %}<p><strong>Phonetic name:</strong> {{ info.phonetic_name }}</p>{% endif %}
+        {% if info.region_code %}<p><strong>Region:</strong> {{ info.region_code }}</p>{% endif %}
+        {% if info.status_message %}<p>{{ info.status_message }}</p>{% endif %}
         {% endif %}
       </article>
       {% elif view_mode == 'members' %}
@@ -67,8 +76,9 @@
         {% if unread_count is defined and messages|length > unread_count %}{% set unread_boundary = messages|length - unread_count %}{% endif %}
         {% for message in messages %}
         {% if loop.index0 == unread_boundary and unread_count is defined and unread_count > 0 %}<li class="unread-divider">Unread messages</li>{% endif %}
-        <li class="message {% if message.from_mid == (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}outgoing{% else %}incoming{% endif %}{% if message.content_type == 22 %} interactive{% endif %}">
-          {% if message.from_mid != (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}<span class="sender">{{ sender_names.get(message.from_mid, selected.name if selected.kind == 'contact' else message.from_mid or 'Unknown') }}</span>{% endif %}
+        {% set own_message = message.from_mid == (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}
+        <li class="message {% if own_message %}outgoing{% else %}incoming{% endif %}{% if message.content_type == 22 %} interactive{% endif %}">
+          {% if message.from_mid != (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}<span class="sender">{% if message.from_mid %}<a href="{{ url_for('chat_profile', chat_id=message.from_mid, theme=theme) }}">{{ sender_names.get(message.from_mid, selected.name if selected.kind == 'contact' else message.from_mid or 'Unknown') }}</a>{% else %}Unknown{% endif %}</span>{% endif %}
           {% set media = media_messages.get(message.id) if media_messages is defined else none %}
           {% if media and media.kind == 'image' %}
           <a href="{{ url_for('media_view', chat_id=selected.id, message_id=message.id) }}"><img src="{{ url_for('media_view', chat_id=selected.id, message_id=message.id) }}" alt="{{ media.name }}" loading="lazy"></a>
@@ -78,13 +88,65 @@
           {% elif media %}
           <p><a href="{{ url_for('media_view', chat_id=selected.id, message_id=message.id) }}">{{ media.kind }}: {{ media.name }}</a></p>
           {% else %}
-          <p>{{ message_display_text(message)|linkify }}</p>
+          <p>{{ message_display_text(message, sender_names)|linkify }}</p>
+          {% endif %}
+          <div class="message-meta">
+            <span class="reactions" aria-label="Reactions">
+              {% if reaction_summary(message) %}<a class="reaction-summary" href="{{ url_for('chat_view', chat_id=selected.id, theme=theme, show_reactions=message.id) }}#reaction-details">{% for reaction in reaction_summary(message) %}{{ reaction.symbol }} {{ reaction.count }}{% if not loop.last %} · {% endif %}{% endfor %}</a>{% endif %}
+            </span>
+            <span class="message-actions"><a href="{{ url_for('chat_view', chat_id=selected.id, theme=theme, react_to=message.id) }}#reaction-form">React</a> · <a href="{{ url_for('chat_view', chat_id=selected.id, theme=theme, reply_to=message.id) }}#composer">Reply</a>{% if own_message %} · <a href="{{ url_for('chat_view', chat_id=selected.id, theme=theme, unsend_to=message.id) }}#unsend-form">Unsend</a>{% endif %}</span>
+          </div>
+          {% if reaction_details_message_id == message.id and reaction_details %}
+          <ul id="reaction-details" class="reaction-details" aria-label="Reaction details">{% for detail in reaction_details %}<li>{{ reaction_names.get(detail.from_mid, detail.from_mid or 'Unknown') }}: {{ detail.symbol }} {{ detail.name }}</li>{% endfor %}</ul>
           {% endif %}
           <time datetime="{{ message.created_time|message_time }}">{{ message.created_time|message_time }}</time>
         </li>
         {% else %}<li class="empty">No messages in the recent history.</li>{% endfor %}
       </ol>
-      <p class="notice">Read-only view. Recent history may be bounded by the server.</p>
+      {% if send_error %}<p class="form-error" role="alert">{{ send_error }}</p>{% endif %}
+      <form id="composer" class="composer" method="post" action="{{ url_for('send_chat_message', chat_id=selected.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="theme" value="{{ theme }}">
+        {% if reply_target %}
+        <p>Replying to: {{ message_display_text(reply_target, sender_names) }}</p>
+        <input type="hidden" name="reply_to" value="{{ reply_target.id }}">
+        {% endif %}
+        <label class="composer-label" for="message-text">Write a message</label>
+        <div class="composer-row">
+          <textarea id="message-text" name="text" rows="3" maxlength="5000" placeholder="Write a message…" aria-label="Write a message" required></textarea>
+          <button class="send-button" type="submit" title="{{ 'Send reply' if reply_target else 'Send message' }}" aria-label="{{ 'Send reply' if reply_target else 'Send message' }}"><span aria-hidden="true">➤</span><span class="visually-hidden">{{ 'Send reply' if reply_target else 'Send message' }}</span></button>
+        </div>
+        {% if reply_target %}<a href="{{ url_for('chat_view', chat_id=selected.id, theme=theme) }}#composer">Cancel reply</a>{% endif %}
+        <p class="async-status" role="status" aria-live="polite"></p>
+      </form>
+      {% if reaction_target %}
+      <form id="reaction-form" class="reaction-form" method="post" action="{{ url_for('react_chat_message', chat_id=selected.id) }}">
+        {% if reaction_error %}<p class="form-error" role="alert">{{ reaction_error }}</p>{% endif %}
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="theme" value="{{ theme }}">
+        <input type="hidden" name="message_id" value="{{ reaction_target.id }}">
+        <p>React to: {{ message_display_text(reaction_target, sender_names) }}</p>
+        {% if user_reacted %}
+        <input type="hidden" name="cancel" value="1">
+        <button type="submit">Remove my reaction</button>
+        {% else %}
+        <label for="reaction">Reaction</label>
+        <select id="reaction" name="reaction">{% for reaction in reaction_choices %}<option value="{{ reaction.name }}">{{ reaction.symbol }}{% if reaction.name == 'LOVE' %}&nbsp;{% endif %} {{ reaction.name }}</option>{% endfor %}</select>
+        <button type="submit">React</button>
+        {% endif %}
+        <p class="async-status" role="status" aria-live="polite"></p>
+      </form>
+      {% endif %}
+      {% if unsend_target %}
+      <form id="unsend-form" class="reaction-form" method="post" action="{{ url_for('unsend_chat_message', chat_id=selected.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="theme" value="{{ theme }}">
+        <input type="hidden" name="message_id" value="{{ unsend_target.id }}">
+        <p>Unsend: {{ message_display_text(unsend_target, sender_names) }}</p>
+        <button type="submit">Confirm unsend</button>
+      </form>
+      {% endif %}
+      <p class="notice">Recent history may be bounded by the server.</p>
       {% endif %}
       {% else %}
       <div class="welcome"><h2 id="conversation-heading">Select a chat</h2><p>Choose a conversation to read its recent history.</p></div>

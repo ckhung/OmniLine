@@ -9,19 +9,33 @@ from typing import Any
 
 from okline.entities import Contact
 from omniline.chat_service import (
+    cancel_reaction,
     download_media,
     find_chats,
+    first_url,
     list_chats,
     mark_chat_read,
     media_reference,
     message_display_text,
+    react_message,
+    reaction_summary,
     recent_messages,
     resolve_contact_names,
+    send_message,
     sticker_reference,
+    unsend_message,
+    url_matches,
 )
 from omniline.cli import write_history
 from omniline.tui import TuiState, _first_url, _wrap_display_cells
-from omniline.ufl import repeat_pattern, uflContact, uflGroup, uflMessage
+from omniline.ufl import (
+    profile_info,
+    repeat_pattern,
+    sort_chats,
+    uflContact,
+    uflGroup,
+    uflMessage,
+)
 
 CONTACT_MID = "u" + "1" * 32
 GROUP_MID = "c" + "2" * 32
@@ -116,6 +130,19 @@ def test_find_chats_preserves_ambiguous_matches():
     assert find_chats(chats, "Team") == chats
 
 
+def test_sort_chats_orders_each_section_by_latest_message():
+    chats = [
+        uflContact("old", "Old", last_message_time="2024-01-01T00:00:00+08:00"),
+        uflContact("new", "New", last_message_time="2025-01-01T00:00:00+08:00"),
+        uflContact("pinned-old", "Pinned old", last_message_time="2023-01-01T00:00:00+08:00", pinned=True),
+        uflContact("pinned-new", "Pinned new", last_message_time="2026-01-01T00:00:00+08:00", pinned=True),
+    ]
+
+    assert [chat.id for chat in sort_chats(chats)] == [
+        "pinned-new", "pinned-old", "new", "old"
+    ]
+
+
 def test_resolve_contact_names_uses_overridden_display_name():
     assert resolve_contact_names(FakeApi(), [CONTACT_MID]) == {CONTACT_MID: "Alice (work)"}
 
@@ -133,6 +160,19 @@ def test_recent_messages_forwards_count_and_decrypts_sealed_message():
     assert "chunks" not in messages[0].raw
 
 
+def test_recent_messages_are_chronological():
+    api = FakeApi()
+    api.messages = [
+        {"id": "new", "createdTime": "200", "text": "new"},
+        {"id": "old", "createdTime": "100", "text": "old"},
+    ]
+
+    assert [message.id for message in recent_messages(api, uflGroup(GROUP_MID, "Hiking"), 2)] == [
+        "old",
+        "new",
+    ]
+
+
 def test_recent_messages_marks_failed_decryption_without_fabricating_text():
     api = FakeApi()
     api.messages = [{"id": "failed", "chunks": ["ciphertext"], "contentType": 0}]
@@ -142,6 +182,20 @@ def test_recent_messages_marks_failed_decryption_without_fabricating_text():
     assert messages[0].text == "[encrypted]"
     assert messages[0].availability == "readable"
     assert "chunks" in messages[0].raw
+
+
+def test_recent_messages_preserves_chunks_for_sealed_media_without_enc_km():
+    api = FakeApi()
+    api.messages = [{
+        "id": "sealed-image",
+        "chunks": ["ciphertext"],
+        "contentType": 1,
+        "contentMetadata": {"e2eeVersion": "2"},
+    }]
+
+    message = recent_messages(api, uflGroup(GROUP_MID, "Hiking"), 1)[0]
+
+    assert "chunks" in message.raw
 
 
 def test_recent_messages_identifies_unrecoverable_outgoing_ciphertext():
@@ -246,12 +300,72 @@ def test_media_reference_and_download_use_observable_metadata():
     sticker_url = sticker_reference(sticker)
     assert sticker_url is not None
     assert sticker_url["url"].endswith("/51626501/ANDROID/sticker.png")
+    assert message_display_text(sticker) == "[sticker: Sticker]"
     flex = uflMessage(
         id="flex-1",
         content_type=22,
         raw={"contentMetadata": {"ALT_TEXT": "calendar activity"}},
     )
     assert message_display_text(flex) == "calendar activity"
+
+
+def test_send_reply_and_reaction_service_operations():
+    calls: list[tuple] = []
+    api = SimpleNamespace(
+        send_text=lambda mid, text: calls.append(("send", mid, text)),
+        reply_text=lambda mid, text, related_message_id: calls.append(
+            ("reply", mid, text, related_message_id)
+        ),
+        react=lambda message_id, reaction: calls.append(("react", message_id, reaction)),
+        cancel_reaction=lambda message_id: calls.append(("cancel", message_id)),
+        unsend_message=lambda message_id: calls.append(("unsend", message_id)),
+    )
+    chat = uflGroup(GROUP_MID, "Hiking")
+
+    send_message(api, chat, " hello ")
+    send_message(api, chat, "reply", related_message_id="m1")
+    react_message(api, "m1", "love")
+    cancel_reaction(api, "m1")
+    unsend_message(api, "m1")
+
+    assert calls == [
+        ("send", GROUP_MID, "hello"),
+        ("reply", GROUP_MID, "reply", "m1"),
+        ("react", "m1", 3),
+        ("cancel", "m1"),
+        ("unsend", "m1"),
+    ]
+
+
+def test_reaction_summary_counts_known_types():
+    message = uflMessage(
+        raw={
+            "reactions": [
+                {"reactionType": {"predefinedReactionType": 3}},
+                {"reactionType": {"predefinedReactionType": 3}},
+                {"reactionType": {"predefinedReactionType": 2}},
+            ]
+        }
+    )
+
+    assert reaction_summary(message) == [
+        {"name": "LOVE", "symbol": "❤️", "count": 2},
+        {"name": "NICE", "symbol": "👍", "count": 1},
+    ]
+
+
+def test_chat_activity_describes_group_member_changes():
+    left = uflMessage(
+        content_type=18,
+        raw={"contentMetadata": {"LOC_KEY": "C_ML", "LOC_ARGS": CONTACT_MID}},
+    )
+    joined = uflMessage(
+        content_type=18,
+        raw={"contentMetadata": {"NOTIFICATION_TYPE": "17", "MEMBER_MID": "u2"}},
+    )
+
+    assert message_display_text(left, {CONTACT_MID: "Alice"}) == "Alice left the group"
+    assert message_display_text(joined) == "u2 joined the group"
 
 
 def test_cli_history_does_not_emit_raw_backend_payloads():
@@ -288,6 +402,34 @@ def test_first_url_uses_the_first_url_and_removes_sentence_punctuation():
         "https://example.com/a"
     )
     assert _first_url("no URL here") is None
+
+
+def test_shared_url_helpers_preserve_non_url_text():
+    text = "See https://example.com/a, then https://example.org/b."
+
+    assert first_url(text) == "https://example.com/a"
+    assert url_matches(text) == [
+        (4, 25, "https://example.com/a"),
+        (32, 53, "https://example.org/b"),
+    ]
+
+
+def test_profile_info_normalizes_contact_and_group_fields():
+    contact = uflContact(
+        CONTACT_MID,
+        "Alice",
+        raw={"userid": "alice", "statusMessage": "Available", "regionCode": "TW"},
+    )
+    group = uflGroup(
+        GROUP_MID,
+        "Hiking",
+        member_count=2,
+        raw={"createdTime": 123, "picturePath": "/avatar"},
+    )
+
+    assert profile_info(contact)["status_message"] == "Available"
+    assert profile_info(group)["member_count"] == 2
+    assert profile_info(group)["picture_path"] == "/avatar"
 
 
 def test_filtered_list_can_be_restored_and_counts_refreshed():

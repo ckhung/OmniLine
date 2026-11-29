@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from okline.entities import Contact, Group
@@ -11,6 +12,33 @@ from .ufl import uflChat, uflContact, uflGroup, uflMessage
 
 MESSAGE_BOX_BATCH_SIZE = 100
 MEDIA_TYPES = {1: "image", 2: "video", 3: "audio", 14: "file"}
+REACTION_TYPES = {"NICE": 2, "LOVE": 3, "FUN": 4, "AMAZING": 5, "SAD": 6, "OMG": 7}
+REACTION_SYMBOLS = {
+    "NICE": "👍",
+    "LOVE": "❤️",
+    "FUN": "😂",
+    "AMAZING": "😮",
+    "SAD": "😢",
+    "OMG": "😱",
+}
+URL_PATTERN = re.compile(r"https?://[^\s<>()]+")
+
+
+def first_url(text: str) -> str | None:
+    """Return the first URL in text, without sentence punctuation."""
+    match = URL_PATTERN.search(text)
+    if not match:
+        return None
+    return match.group(0).rstrip(".,;:!?]}")
+
+
+def url_matches(text: str) -> list[tuple[int, int, str]]:
+    """Return URL spans and cleaned URLs for frontend-specific rendering."""
+    matches = []
+    for match in URL_PATTERN.finditer(text):
+        url = match.group(0).rstrip(".,;:!?]}")
+        matches.append((match.start(), match.start() + len(url), url))
+    return matches
 
 
 def sticker_reference(message: uflMessage) -> dict[str, str] | None:
@@ -30,14 +58,69 @@ def sticker_reference(message: uflMessage) -> dict[str, str] | None:
     }
 
 
-def message_display_text(message: uflMessage) -> str:
+def _chat_event_text(message: uflMessage, names: dict[str, str] | None = None) -> str:
+    """Decode common LINE group-event metadata into readable text."""
+    metadata = message.raw.get("contentMetadata", {})
+    if not isinstance(metadata, dict):
+        return "[chat activity]"
+    raw_args = metadata.get("LOC_ARGS", "")
+    args: list[str] = []
+    if isinstance(raw_args, str):
+        try:
+            parsed = json.loads(raw_args)
+            if isinstance(parsed, list):
+                args = [str(value) for value in parsed]
+            elif isinstance(parsed, dict):
+                args = [str(value) for value in parsed.values()]
+        except json.JSONDecodeError:
+            args = [part for part in re.split(r"[\x1e\x1f,]", raw_args) if part]
+    for key in ("MEMBER_MID", "TARGET_MID"):
+        value = metadata.get(key)
+        if isinstance(value, str) and value and value not in args:
+            args.append(value)
+    key = str(metadata.get("LOC_KEY", "")).upper()
+    notification = str(metadata.get("NOTIFICATION_TYPE", ""))
+    subject = names or {}
+    person = subject.get(args[0], args[0] if args else "Someone")
+    if key in {"C_ML", "A_ML"} or notification == "15":
+        return f"{person} left the group"
+    if key in {"C_MJ", "A_MJ", "C_MI", "A_MI"} or notification == "17":
+        return f"{person} joined the group"
+    if key in {"C_MR", "A_MR"} or notification == "19":
+        return f"{person} was removed from the group"
+    if key in {"C_GI", "A_GI"}:
+        return f"{person} was invited to the group"
+    if key:
+        return f"[chat activity: {key}]"
+    if notification:
+        return f"[chat activity: notification {notification}]"
+    return "[chat activity]"
+
+
+def chat_event_mids(message: uflMessage) -> list[str]:
+    """Return member MIDs referenced by a chat-event message."""
+    metadata = message.raw.get("contentMetadata", {})
+    if not isinstance(metadata, dict):
+        return []
+    values = [metadata.get(key) for key in ("MEMBER_MID", "TARGET_MID")]
+    raw_args = metadata.get("LOC_ARGS")
+    if isinstance(raw_args, str):
+        values.extend(re.split(r"[\x1e\x1f,]", raw_args))
+    return [value for value in values if isinstance(value, str) and value.startswith("u")]
+
+
+def message_display_text(
+    message: uflMessage, names: dict[str, str] | None = None
+) -> str:
     """Return an informative fallback for non-text messages."""
     metadata = message.raw.get("contentMetadata", {})
     if isinstance(metadata, dict):
+        if message.content_type == 7:
+            return f"[sticker: {metadata.get('STKTXT') or 'Sticker'}]"
         if message.content_type == 22:
             return str(metadata.get("ALT_TEXT") or "[interactive message]")
         if message.content_type == 18:
-            return "[chat activity]"
+            return _chat_event_text(message, names)
         if message.content_type == 15:
             location = message.raw.get("location") or {}
             if isinstance(location, dict):
@@ -48,6 +131,77 @@ def message_display_text(message: uflMessage) -> str:
         if message.content_type == 14:
             return f"[file: {metadata.get('FILE_NAME') or 'file'}]"
     return message.text or f"[{message.availability}]"
+
+
+def send_message(
+    api: Any, chat: uflChat, text: str, related_message_id: str | None = None
+) -> Any:
+    """Send text or a reply after applying shared input validation."""
+    text = text.strip()
+    if not text:
+        raise ValueError("message text cannot be empty")
+    if len(text) > 5000:
+        raise ValueError("message text is too long")
+    if related_message_id:
+        return api.reply_text(chat.id, text, related_message_id=related_message_id)
+    return api.send_text(chat.id, text)
+
+
+def reaction_summary(message: uflMessage) -> list[dict[str, Any]]:
+    """Return counted, display-safe reactions from a message."""
+    counts: dict[str, int] = {}
+    for reaction in reaction_details(message):
+        name = reaction["name"]
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    return [
+        {"name": name, "symbol": REACTION_SYMBOLS[name], "count": count}
+        for name, count in counts.items()
+    ]
+
+
+def reaction_details(message: uflMessage) -> list[dict[str, Any]]:
+    """Return each known reaction with its reacting user's MID."""
+    details = []
+    for reaction in message.raw.get("reactions", []) or []:
+        if not isinstance(reaction, dict):
+            continue
+        kind = reaction.get("reactionType", reaction)
+        if not isinstance(kind, dict):
+            continue
+        value = kind.get("predefinedReactionType")
+        if isinstance(value, str) and value.isdigit():
+            value = int(value)
+        name = next((name for name, number in REACTION_TYPES.items() if number == value), None)
+        if name is None and isinstance(value, str) and value.upper() in REACTION_TYPES:
+            name = value.upper()
+        if name:
+            details.append({
+                "name": name,
+                "symbol": REACTION_SYMBOLS[name],
+                "from_mid": reaction.get("fromUserMid"),
+            })
+    return details
+
+
+def react_message(api: Any, message_id: str, reaction: str) -> Any:
+    """Apply one predefined reaction to a message."""
+    name = reaction.upper()
+    if name not in REACTION_TYPES:
+        raise ValueError("unknown reaction")
+    return api.react(message_id, REACTION_TYPES[name])
+
+
+def cancel_reaction(api: Any, message_id: str) -> Any:
+    """Remove the current user's reaction from a message."""
+    return api.cancel_reaction(message_id)
+
+
+def unsend_message(api: Any, message_id: str) -> Any:
+    """Unsend one message through OkLine."""
+    if not message_id:
+        raise ValueError("message ID is required")
+    return api.unsend_message(message_id)
 
 
 def media_reference(message: uflMessage) -> dict[str, str] | None:
@@ -235,7 +389,10 @@ def recent_messages(api: Any, chat: uflChat, count: int) -> list[uflMessage]:
         message = uflMessage.from_okline(decoded)
         if (
             decoded is not raw
-            and (decoded.get("contentMetadata") or {}).get("ENC_KM")
+            and (
+                (decoded.get("contentMetadata") or {}).get("ENC_KM")
+                or decoded.get("contentType") in MEDIA_TYPES
+            )
             and raw.get("chunks")
         ):
             # Keep the original ciphertext alongside decrypted media metadata.
@@ -246,7 +403,9 @@ def recent_messages(api: Any, chat: uflChat, count: int) -> list[uflMessage]:
             decoded is not raw
             and decoded.get("text") != "[encrypted]"
             and not (decoded.get("contentMetadata") or {}).get("ENC_KM")
+            and decoded.get("contentType") not in MEDIA_TYPES
         ):
             message.raw.pop("chunks", None)
         messages.append(message)
+    messages.sort(key=lambda message: message.created_time or -1)
     return messages

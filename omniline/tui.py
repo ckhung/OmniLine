@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import tempfile
@@ -24,33 +23,35 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 
 from .chat_service import (
+    REACTION_TYPES,
+    chat_event_mids,
     download_media,
     list_chats,
     mark_chat_read,
     media_reference,
+    message_display_text,
+    react_message,
+    reaction_summary,
     recent_messages,
     refresh_unread_counts,
     resolve_contact_names,
+    send_message,
+    sticker_reference,
 )
+from .chat_service import first_url as _first_url
 from .config import AppConfig, load_config
 from .ufl import (
     TAIPEI,
     fit_display_name,
     format_unread_count,
+    profile_info,
     repeat_pattern,
     sort_chats,
     uflChat,
-    uflGroup,
     uflMessage,
 )
 
-URL_PATTERN = re.compile(r"https?://[^\s<>()]+")
-
-
-def _first_url(text: str) -> str | None:
-    """Return the first URL in a rendered content line."""
-    match = URL_PATTERN.search(text)
-    return match.group(0).rstrip(".,;:!?]}") if match else None
+REACTION_NAMES = tuple(REACTION_TYPES)
 
 
 def _open_url(browser: str, url: str) -> None:
@@ -98,6 +99,8 @@ class TuiState:
     compose_mode: str | None = None
     compose_confirm: bool = False
     compose_buffer: Buffer = field(default_factory=Buffer)
+    reaction_mode: bool = False
+    reaction_index: int = 0
     selected_chat: uflChat | None = None
     messages: list[uflMessage] = field(default_factory=list)
     content_lines: list[list[tuple[str, str]]] = field(default_factory=list)
@@ -108,6 +111,8 @@ class TuiState:
     content_cursor_line: int = 0
     reply_targets: dict[int, str] = field(default_factory=dict)
     media_targets: dict[int, uflMessage] = field(default_factory=dict)
+    sticker_targets: dict[int, str] = field(default_factory=dict)
+    message_targets: dict[int, str] = field(default_factory=dict)
     search_direction: int = -1
     sender_names: dict[str, str] = field(default_factory=dict)
     app: Application | None = None
@@ -253,12 +258,15 @@ class TuiState:
             return
         unread_count = chat.unread_count or 0
         self.selected_chat = chat
-        self.messages = list(reversed(recent_messages(self.api, chat, self.config.history_limit)))
+        self.messages = list(recent_messages(self.api, chat, self.config.history_limit))
         sender_mids = {
             message.from_mid
             for message in self.messages
             if message.from_mid and message.from_mid != self.self_mid
         }
+        sender_mids.update(
+            mid for message in self.messages for mid in chat_event_mids(message)
+        )
         self.sender_names.update(resolve_contact_names(self.api, sorted(sender_mids)))
         self.content_lines = self.make_message_lines(chat, self.messages, unread_count)
         mark_chat_read(self.api, chat, self.messages)
@@ -309,10 +317,13 @@ class TuiState:
             return
         reply_id = self.reply_targets.get(self.content_cursor_line)
         text = self.compose_buffer.text
-        if reply_id:
-            self.api.reply_text(chat.id, text, related_message_id=reply_id)
-        else:
-            self.api.send_text(chat.id, text)
+        try:
+            send_message(self.api, chat, text, reply_id)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.status_error = f"Message not sent: {exc}"
+            self.invalidate()
+            return
+        self.status_error = None
         self.cancel_compose()
         self.enter_content()
 
@@ -320,6 +331,43 @@ class TuiState:
         self.compose_mode = None
         self.compose_confirm = False
         self.compose_buffer.reset()
+        self.invalidate()
+
+    def current_message_id(self) -> str | None:
+        for line in range(self.content_cursor_line, -1, -1):
+            if line in self.message_targets:
+                return self.message_targets[line]
+        return None
+
+    def begin_reaction(self) -> None:
+        if self.mode != "content" or not self.current_message_id():
+            return
+        self.reaction_mode = True
+        self.reaction_index = 0
+        self.invalidate()
+
+    def cycle_reaction(self, step: int) -> None:
+        if self.reaction_mode:
+            self.reaction_index = (self.reaction_index + step) % len(REACTION_NAMES)
+            self.invalidate()
+
+    def confirm_reaction(self) -> None:
+        message_id = self.current_message_id()
+        if not message_id:
+            self.cancel_reaction()
+            return
+        try:
+            react_message(self.api, message_id, REACTION_NAMES[self.reaction_index])
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.status_error = f"Reaction not sent: {exc}"
+            self.invalidate()
+            return
+        self.status_error = None
+        self.cancel_reaction()
+
+    def cancel_reaction(self) -> None:
+        self.reaction_mode = False
+        self.reaction_index = 0
         self.invalidate()
 
     def leave_content(self) -> None:
@@ -410,6 +458,9 @@ class TuiState:
     def current_content_url(self) -> str | None:
         if self.mode != "content" or not self.content_lines:
             return None
+        sticker_url = self.sticker_targets.get(self.content_cursor_line)
+        if sticker_url:
+            return sticker_url
         line = self.content_lines[self.content_cursor_line]
         return _first_url("".join(text for _, text in line))
 
@@ -427,6 +478,8 @@ class TuiState:
         lines: list[list[tuple[str, str]]] = []
         self.reply_targets = {}
         self.media_targets = {}
+        self.sticker_targets = {}
+        self.message_targets = {}
         previous_date = None
         unread_boundary = len(messages) - max(0, unread_count)
         unread_boundary = min(max(0, unread_boundary), len(messages))
@@ -460,10 +513,14 @@ class TuiState:
             media = media_reference(message)
             if media:
                 self.media_targets[len(lines)] = message
+            sticker = sticker_reference(message)
+            if sticker:
+                self.sticker_targets[len(lines)] = sticker["url"]
+            self.message_targets[len(lines)] = message.id
             text = (
                 f"[{media['kind']}: {media['name']}]"
                 if media
-                else message.text or f"[{message.availability}]"
+                else message_display_text(message, names)
             )
             if own:
                 wrapped = _wrap_display_cells(text, text_width)
@@ -478,6 +535,12 @@ class TuiState:
                     wrapped = textwrap.wrap(part, width=text_width) or [""]
                     for line in wrapped:
                         lines.append([("class:other", line.ljust(text_width) + " " * 4)])
+            reactions = reaction_summary(message)
+            if reactions:
+                reaction_text = "  ".join(
+                    f"{item['symbol']} {item['count']}" for item in reactions
+                )
+                lines.append([("class:reactions", reaction_text)])
         lines.append([("class:anchor", repeat_pattern("* ", width))])
         return lines
 
@@ -517,21 +580,23 @@ class TuiState:
         chat = self.selected_chat or self.current_chat
         if chat is None:
             return [("class:dim", "No chat selected.\n")]
-        raw = getattr(chat, "raw", {})
-        if not isinstance(raw, dict):
-            raw = {}
+        info = profile_info(chat)
         lines = [
-            ("class:title", chat.name or chat.id),
-            ("", f"kind: {chat.kind}\n"),
-            ("", f"mid: {chat.id}\n"),
+            ("class:title", info["name"]),
+            ("", f"kind: {info['kind']}\n"),
+            ("", f"mid: {info['id']}\n"),
         ]
-        if isinstance(chat, uflGroup):
-            lines.append(("", f"members: {chat.member_count}\n"))
-            description = raw.get("chatName", "")
+        if info["kind"] == "group":
+            lines.append(("", f"members: {info['member_count']}\n"))
+            for label in ("created_time", "favorite_timestamp", "picture_path"):
+                if info[label]:
+                    lines.append(("", f"{label.replace('_', ' ')}: {info[label]}\n"))
         else:
-            description = raw.get("statusMessage", "")
-        if description:
-            lines.append(("", f"{description}\n"))
+            for label in ("user_id", "phonetic_name", "region_code", "picture_status", "picture_path"):
+                if info[label]:
+                    lines.append(("", f"{label.replace('_', ' ')}: {info[label]}\n"))
+            if info["status_message"]:
+                lines.append(("", f"{info['status_message']}\n"))
         return lines
 
     def content_fragments(self) -> list[tuple[str, str]]:
@@ -583,6 +648,11 @@ class TuiState:
         return fragments or [("class:dim", "(no messages)\n")]
 
     def status_text(self) -> str:
+        if self.reaction_mode:
+            return (
+                f"Reaction: {REACTION_NAMES[self.reaction_index]}   "
+                "[/]: choose   Enter: apply   Esc: cancel"
+            )
         if self.compose_mode:
             return (
                 "y: confirm send   n/Esc: cancel"
@@ -610,23 +680,30 @@ def _key_bindings(
     """Bind keys by active panel; profile mode intentionally has no navigation."""
     keys = KeyBindings()
     list_active = Condition(
-        lambda: state.search_mode is None and state.compose_mode is None and state.mode == "list"
+        lambda: state.search_mode is None
+        and state.compose_mode is None
+        and not state.reaction_mode
+        and state.mode == "list"
     )
     content_active = Condition(
         lambda: state.search_mode is None
         and state.compose_mode is None
+        and not state.reaction_mode
         and state.mode == "content"
     )
     panel_active = Condition(
         lambda: state.search_mode is None
         and state.compose_mode is None
+        and not state.reaction_mode
         and state.mode in {"list", "content", "profile"}
     )
     searchable = Condition(
         lambda: state.search_mode is None
         and state.compose_mode is None
+        and not state.reaction_mode
         and state.mode in {"list", "content"}
     )
+    reaction_active = Condition(lambda: state.reaction_mode)
 
     def focus_list(event: Any) -> None:
         event.app.layout.focus(list_window)
@@ -678,9 +755,23 @@ def _key_bindings(
         state.begin_search()
         event.app.layout.focus(search_window)
 
+    @keys.add("r", filter=content_active)
+    def _reaction(event: Any) -> None:
+        state.begin_reaction()
+
+    @keys.add("[", filter=reaction_active)
+    def _previous_reaction(event: Any) -> None:
+        state.cycle_reaction(-1)
+
+    @keys.add("]", filter=reaction_active)
+    def _next_reaction(event: Any) -> None:
+        state.cycle_reaction(1)
+
     @keys.add("enter")
     async def _enter(event: Any) -> None:
-        if state.compose_mode:
+        if state.reaction_mode:
+            state.confirm_reaction()
+        elif state.compose_mode:
             if state.compose_confirm:
                 state.confirm_compose()
             else:
@@ -725,7 +816,9 @@ def _key_bindings(
 
     @keys.add("escape")
     def _escape(event: Any) -> None:
-        if state.compose_mode:
+        if state.reaction_mode:
+            state.cancel_reaction()
+        elif state.compose_mode:
             state.cancel_compose()
             focus_content(event)
         elif state.search_mode:
@@ -810,6 +903,7 @@ def _key_bindings(
         filter=Condition(
             lambda: state.search_mode is None
             and state.compose_mode is None
+            and not state.reaction_mode
             and state.mode in {"list", "content"}
         ),
     )

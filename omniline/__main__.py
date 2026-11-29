@@ -26,7 +26,8 @@ def _build_parser() -> argparse.ArgumentParser:
     web = frontends.add_parser("web", help="authenticated web frontend")
     web.add_argument("--host", default="127.0.0.1", help="development-server bind address")
     web.add_argument("--port", type=int, default=1730, help="development-server port")
-    web.add_argument("--init-auth", action="store_true", help="initialize web password files")
+    web_commands = web.add_subparsers(dest="web_command")
+    web_commands.add_parser("passwd", help="create or change the web password")
     web.add_argument(
         "--password-file",
         default=None,
@@ -78,7 +79,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
             return run_web(
                 args.host,
                 args.port,
-                init_auth=args.init_auth,
+                passwd=args.web_command == "passwd",
                 password_file=args.password_file,
                 tokens_file=args.tokens_file,
             )

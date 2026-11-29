@@ -61,13 +61,34 @@ def format_unread_count(count: int | None) -> str:
 
 
 def sort_chats(chats: list[uflChat], query: str = "") -> list[uflChat]:
-    """Keep pinned chats first and sort the ordinary subset by recency."""
+    """Keep pinned chats first; sort both sections by descending recency."""
     pinned = [chat for chat in chats if chat.pinned]
     ordinary = [chat for chat in chats if not chat.pinned]
     if query:
         ordinary = [chat for chat in ordinary if query in chat.name]
+    pinned.sort(key=lambda chat: chat.last_message_time or "", reverse=True)
     ordinary.sort(key=lambda chat: chat.last_message_time or "", reverse=True)
     return pinned + ordinary
+
+
+def profile_info(chat: uflChat) -> dict[str, Any]:
+    """Return normalized, non-secret profile fields for frontend rendering."""
+    raw_value = getattr(chat, "raw", {})
+    raw = raw_value if isinstance(raw_value, dict) else {}
+    return {
+        "id": chat.id,
+        "name": chat.name or chat.id,
+        "kind": chat.kind,
+        "member_count": getattr(chat, "member_count", None),
+        "user_id": raw.get("userid"),
+        "status_message": raw.get("statusMessage"),
+        "phonetic_name": raw.get("phoneticName"),
+        "region_code": raw.get("regionCode"),
+        "picture_path": raw.get("picturePath"),
+        "picture_status": raw.get("pictureStatus"),
+        "created_time": raw.get("createdTime"),
+        "favorite_timestamp": raw.get("favoriteTimestamp"),
+    }
 
 
 class uflChat(ABC):  # noqa: N801 - public name intentionally follows the design brief

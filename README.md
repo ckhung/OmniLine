@@ -5,7 +5,7 @@ OmniLine is a set of three frontends for LINE, a popular messaging app in Taiwan
 The three frontends of OmniLine are:
 - **omniline cli**: a bare-bones command-line frontend, mostly for testing
 - **omniline tui**: a terminal user interface for reading and sending messages
-- **omniline web**: to be written
+- **omniline web**: a lynx- and w3m- friendly web app
 
 ## Installation and Initialization
 
@@ -43,7 +43,9 @@ commands.
   counts, and quit.
 - Profile mode: view chat information, pin or unpin the chat, and return.
 - Content mode: navigate and search messages, move between search matches, open
-  the first URL on the current line, compose a new message or reply, and return.
+  the first URL on the current line, compose a new message or reply, react to a
+  message, and return. In reaction mode, `[` and `]` choose a reaction and
+  Enter applies it.
 - Search and compose overlays: enter text, submit it, or cancel with the shown
   keys. Sending follows the configured confirmation and cursor-line safeguards.
 
@@ -55,21 +57,21 @@ and light themes are stored under `$HERMES_HOME/.omniline/themes/`.
 
 ## Using the Web Interface
 
-The first web version displays `omniline web` after login. Messaging routes
-will be added later. Flask, Gunicorn, and the required Apache proxy modules
-are already declared or installed as follows:
+The web version provides server-rendered conversation history, sending,
+replies, reactions, un-reacting, and unsending after login. Flask, Gunicorn, and the
+required Apache proxy modules are already declared or installed as follows:
 
 - Python dependencies: `flask` and `gunicorn` (installed by `uv sync` or
   `pip install omniline`)
 - Debian package: `apache2` (only needed for the Apache deployment)
 - Apache modules: `proxy`, `proxy_http`, and `headers`
 
-### Initialize web authentication
+### Set or change the web password
 
 Create the password verifier and Flask session-signing secret interactively:
 
 ```
-omniline web --init-auth
+omniline web passwd
 ```
 
 This creates:
@@ -82,6 +84,9 @@ $HERMES_HOME/.omniline/session.secret
 The password is never stored in clear text. Both files are created with
 restrictive permissions and must remain private. Authentication is enabled by
 default and is not disabled by the HTTP/HTTPS configuration.
+
+Running `omniline web passwd` again changes the password and rotates the session
+secret, logging out existing web sessions.
 
 Login attempts are appended as JSON lines to `$HERMES_HOME/.omniline/access.log`; the
 password itself is never logged. The `[web]` section of `config.toml` controls
@@ -224,8 +229,8 @@ The application trusts one forwarded proxy hop. Gunicorn must remain bound to
   `0600`; rotate the access log and retain it only as long as needed.
 - Use a real password. A single-space password is suitable only for temporary
   testing.
-- Add CSRF protection before implementing any state-changing operation such as
-  sending, deleting, pinning, or changing settings.
+- Keep CSRF protection enabled for every state-changing operation such as
+  sending, reacting, unsending, pinning, or changing settings.
 - Keep forwarded-header trust limited to the known Apache proxy hop.
 - Return generic backend errors and never expose tokens, message payloads, or
   encrypted material in HTML responses or logs.
