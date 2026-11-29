@@ -48,6 +48,14 @@ def test_login_rejects_wrong_password_and_accepts_correct_password(tmp_path: Pat
     assert b"OmniLine" in client.get("/").data
 
 
+def test_unconfigured_authentication_explains_setup_command(tmp_path: Path) -> None:
+    response = create_app(tmp_path).test_client().get("/")
+
+    assert response.status_code == 503
+    assert b"Run this first:" in response.data
+    assert b"omniline web passwd" in response.data
+
+
 def test_temporary_password_file_overrides_default(tmp_path: Path) -> None:
     _auth_files(tmp_path, "default")
     temporary = tmp_path / "temporary-password.hash"
@@ -164,6 +172,9 @@ def test_web_message_forms_send_reply_and_react(tmp_path: Path) -> None:
     assert b"Send message" in page.data
     assert b'placeholder="Write a message' in page.data
     assert b'class="send-button"' in page.data
+    assert page.data.index(b'<section class="conversation"') < page.data.index(
+        b'<section class="chat-list"'
+    )
     assert b"Reply" in page.data
     assert b"React" in page.data
     assert "❤️ 1".encode() in page.data

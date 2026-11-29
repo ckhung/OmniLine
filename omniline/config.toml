@@ -1,8 +1,7 @@
 # OmniLine configuration template.
-# Set HERMES_HOME to choose the user-data root; otherwise the OS home is used.
 # Search order:
 #   1. --config PATH
-#   2. $HERMES_HOME/.omniline/config.toml
+#   2. $HOME/.omniline/config.toml
 #   3. this distribution directory
 
 [paths]
@@ -26,7 +25,8 @@ compose_height = 3
 [web]
 # Web presentation uses the CSS files in omniline/static/.
 # The theme_file setting above belongs to the TUI; TOML is not CSS.
-# The leading ~ is resolved against HERMES_HOME when it is set.
+# The leading ~ is resolved against the user's home directory.
+port = 1730
 access_log = "~/.omniline/access.log"
 max_failed_attempts = 5
 failed_attempt_window_seconds = 300

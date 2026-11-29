@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-
-HERMES_HOME_ENV = "HERMES_HOME"
 
 
 def user_home() -> Path:
-    """Return OmniLine's logical home, preferring ``HERMES_HOME``."""
-    configured = os.environ.get(HERMES_HOME_ENV)
-    return Path(configured).expanduser() if configured else Path.home()
+    """Return the user's operating-system home directory."""
+    return Path.home()
 
 
 def expand_user_path(value: str | Path) -> Path:

@@ -21,11 +21,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="omniline")
     parser.add_argument("--config", default=None, help="configuration TOML file")
     frontends = parser.add_subparsers(dest="frontend", required=True)
-    init = frontends.add_parser("init", help="initialize $HERMES_HOME/.omniline")
+    init = frontends.add_parser("init", help="initialize $HOME/.omniline")
     init.add_argument("--force", action="store_true", help="overwrite existing files")
     web = frontends.add_parser("web", help="authenticated web frontend")
     web.add_argument("--host", default="127.0.0.1", help="development-server bind address")
-    web.add_argument("--port", type=int, default=1730, help="development-server port")
+    web.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="development-server port (overrides [web].port)",
+    )
     web_commands = web.add_subparsers(dest="web_command")
     web_commands.add_parser("passwd", help="create or change the web password")
     web.add_argument(
@@ -82,6 +87,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
                 passwd=args.web_command == "passwd",
                 password_file=args.password_file,
                 tokens_file=args.tokens_file,
+                config_file=args.config,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"omniline: cannot run web frontend: {exc}", file=sys.stderr)

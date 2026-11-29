@@ -104,6 +104,16 @@ def require_csrf_token() -> None:
         abort(400, description="invalid request token")
 
 
+def _authentication_setup_response() -> tuple[str, int]:
+    """Return an actionable response when web authentication is uninitialized."""
+    return (
+        "<!doctype html><title>OmniLine authentication setup required</title>"
+        "<h1>Authentication is not configured</h1>"
+        "<p>Run this first:</p><pre>omniline web passwd</pre>",
+        503,
+    )
+
+
 def _load_auth_files(
     directory: Path, password_file: Path | None = None
 ) -> tuple[bytes, bytes]:
@@ -188,7 +198,7 @@ def install_auth(
             try:
                 app.secret_key = _private_file(directory / SESSION_SECRET_FILE)
             except (OSError, RuntimeError):
-                return "authentication is not configured", 503
+                return _authentication_setup_response()
         if request.endpoint in {"login", "static"}:
             return None
         if not session.get("authenticated", False):
@@ -208,7 +218,10 @@ def install_auth(
             ):
                 _log_attempt(access_log_path, "blocked", request.remote_addr)
                 return redirect(url_for("login", blocked="1"), code=303)
-            password_hash, _ = _load_auth_files(directory, selected_password_file)
+            try:
+                password_hash, _ = _load_auth_files(directory, selected_password_file)
+            except (OSError, RuntimeError):
+                return _authentication_setup_response()
             if verify_password(request.form.get("password", ""), password_hash):
                 _log_attempt(access_log_path, "success", request.remote_addr)
                 session.clear()
@@ -220,9 +233,9 @@ def install_auth(
             return redirect(url_for("login", failed="1"), code=303)
         message = ""
         if request.args.get("blocked"):
-            message = "too many failed login attempts"
+            message = "Too many failed login attempts. Wait and try again later."
         elif request.args.get("failed"):
-            message = "login failed"
+            message = "Login failed. Check your password and try again."
         notice = f'<p role="alert">{message}</p>' if message else ""
         return (
             "<!doctype html><title>OmniLine login</title>"
@@ -245,7 +258,7 @@ def initialize_auth(directory: str | Path | None = None) -> None:
     password = getpass.getpass("OmniLine web password: ")
     confirmation = getpass.getpass("Repeat password: ")
     if not password or not hmac.compare_digest(password, confirmation):
-        raise SystemExit("passwords are empty or do not match")
+        raise SystemExit("Passwords are empty or do not match; run omniline web passwd again.")
     (target / PASSWORD_FILE).write_text(hash_password(password) + "\n", encoding="ascii")
     (target / SESSION_SECRET_FILE).write_bytes(secrets.token_bytes(32))
     for name in (PASSWORD_FILE, SESSION_SECRET_FILE):

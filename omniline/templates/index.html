@@ -18,22 +18,6 @@
   </header>
   <main class="messenger" data-selected="{{ 'true' if selected else 'false' }}" data-notifications-url="{{ url_for('notifications') }}">
     <a class="skip-link" href="#conversation-heading">{% if selected %}Jump to conversation{% else %}Choose a conversation{% endif %}</a>
-    <section class="chat-list" aria-labelledby="chat-list-heading">
-      <h2 id="chat-list-heading">Chats</h2>
-      {% if chats %}
-      <ul>
-        {% for chat in chats %}
-        <li class="chat-row{% if selected and chat.id == selected.id %} selected{% endif %}" data-chat-id="{{ chat.id }}">
-          <a href="{{ url_for('chat_view', chat_id=chat.id, theme=theme) }}">
-            <span class="chat-name">{% if chat.pinned %}★ {% endif %}{{ chat.name or chat.id }}</span>
-            {% if chat.unread_count %}<strong class="unread">{{ chat.unread_count }}</strong>{% endif %}
-            <small>{{ chat.last_message_time|chat_time }}</small>
-          </a>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}<p class="empty">No conversations.</p>{% endif %}
-    </section>
     <section class="conversation" aria-labelledby="conversation-heading">
       {% if selected and view_mode in ['profile', 'members'] %}
       <a class="skip-link" href="{{ url_for('chat_view', chat_id=selected.id, theme=theme) }}">← Conversation</a>
@@ -75,7 +59,7 @@
         {% set unread_boundary = 0 %}
         {% if unread_count is defined and messages|length > unread_count %}{% set unread_boundary = messages|length - unread_count %}{% endif %}
         {% for message in messages %}
-        {% if loop.index0 == unread_boundary and unread_count is defined and unread_count > 0 %}<li class="unread-divider">Unread messages</li>{% endif %}
+        {% if loop.index0 == unread_boundary and unread_count is defined and unread_count > 0 %}<li class="unread-divider">----- unread messages -----</li>{% endif %}
         {% set own_message = message.from_mid == (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}
         <li class="message {% if own_message %}outgoing{% else %}incoming{% endif %}{% if message.content_type == 22 %} interactive{% endif %}">
           {% if message.from_mid != (config.get('OMNILINE_API').tokens.mid if config.get('OMNILINE_API') and config.get('OMNILINE_API').tokens else '') %}<span class="sender">{% if message.from_mid %}<a href="{{ url_for('chat_profile', chat_id=message.from_mid, theme=theme) }}">{{ sender_names.get(message.from_mid, selected.name if selected.kind == 'contact' else message.from_mid or 'Unknown') }}</a>{% else %}Unknown{% endif %}</span>{% endif %}
@@ -151,6 +135,22 @@
       {% else %}
       <div class="welcome"><h2 id="conversation-heading">Select a chat</h2><p>Choose a conversation to read its recent history.</p></div>
       {% endif %}
+    </section>
+    <section class="chat-list" aria-labelledby="chat-list-heading">
+      <h2 id="chat-list-heading">Chats</h2>
+      {% if chats %}
+      <ul>
+        {% for chat in chats %}
+        <li class="chat-row{% if selected and chat.id == selected.id %} selected{% endif %}" data-chat-id="{{ chat.id }}">
+          <a href="{{ url_for('chat_view', chat_id=chat.id, theme=theme) }}">
+            <span class="chat-name">{% if chat.pinned %}★ {% endif %}{{ chat.name or chat.id }}</span>
+            {% if chat.unread_count %}<strong class="unread">{{ chat.unread_count }}</strong>{% endif %}
+            <small>{{ chat.last_message_time|chat_time }}</small>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="empty">No conversations.</p>{% endif %}
     </section>
   </main>
 </body>

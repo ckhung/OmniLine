@@ -3,6 +3,14 @@ from pathlib import Path
 import pytest
 
 from omniline.config import init_user_directory, load_config
+from omniline.paths import expand_user_path, user_home
+
+
+def test_user_data_home_is_the_os_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("H" + "ERMES_HOME", "/tmp/obsolete-hermes-home")
+
+    assert user_home() == Path.home()
+    assert expand_user_path("~/.omniline") == Path.home() / ".omniline"
 
 
 def test_load_config_resolves_theme_files_relative_to_config(tmp_path: Path) -> None:
@@ -21,6 +29,7 @@ def test_load_config_resolves_theme_files_relative_to_config(tmp_path: Path) -> 
 
     assert loaded.tokens_file == tmp_path / "session.json"
     assert loaded.web_access_log == tmp_path / "access.log"
+    assert loaded.web_port == 1730
     assert loaded.web_max_failed_attempts == 5
     assert loaded.web_failed_attempt_window_seconds == 300
     assert loaded.web_session_lifetime_hours == 24
@@ -34,6 +43,12 @@ def test_load_config_resolves_theme_files_relative_to_config(tmp_path: Path) -> 
     override.write_text('[theme]\nlist_panel = "bg:#abcdef"\n', encoding="utf-8")
     overridden = load_config(str(config), str(override))
     assert overridden.tui_theme["list-panel"] == "bg:#abcdef"
+
+    config.write_text(
+        "[shared]\npinned_chats = []\nhistory_limit = 50\n[web]\nport = 1740\n",
+        encoding="utf-8",
+    )
+    assert load_config(str(config)).web_port == 1740
 
 
 def test_save_pinned_chats_updates_only_the_shared_pin_line(tmp_path: Path) -> None:

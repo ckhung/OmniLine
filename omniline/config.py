@@ -58,6 +58,7 @@ class AppConfig:
     tui_compose_height: int
     tui_theme: dict[str, str]
     web_theme: dict[str, str]
+    web_port: int
     web_access_log: Path
     web_max_failed_attempts: int
     web_failed_attempt_window_seconds: int
@@ -219,6 +220,13 @@ def load_config(explicit: str | None = None, tui_theme_file: str | None = None) 
     access_log = expand_user_path(access_log_value)
     if not access_log.is_absolute():
         access_log = base / access_log
+    web_port = web.get("port", 1730)
+    if (
+        isinstance(web_port, bool)
+        or not isinstance(web_port, int)
+        or not 1 <= web_port <= 65535
+    ):
+        raise ValueError("[web].port must be an integer between 1 and 65535")
     max_failed = web.get("max_failed_attempts", 5)
     if isinstance(max_failed, bool) or not isinstance(max_failed, int) or max_failed < 1:
         raise ValueError("[web].max_failed_attempts must be a positive integer")
@@ -248,6 +256,7 @@ def load_config(explicit: str | None = None, tui_theme_file: str | None = None) 
         tui_compose_height=compose_height,
         tui_theme=_theme(tui_theme),
         web_theme=_theme(theme_path(web)),
+        web_port=web_port,
         web_access_log=access_log,
         web_max_failed_attempts=max_failed,
         web_failed_attempt_window_seconds=failed_window,

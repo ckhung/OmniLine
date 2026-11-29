@@ -478,16 +478,19 @@ def create_app(
 
 def run_web(
     host: str = "127.0.0.1",
-    port: int = 1730,
+    port: int | None = None,
     *,
     passwd: bool = False,
     password_file: str | Path | None = None,
     tokens_file: str | Path | None = None,
+    config_file: str | Path | None = None,
 ) -> int:
     """Run the development server or initialize web authentication."""
     if passwd:
         initialize_auth()
         return 0
+    if port is None:
+        port = load_config(str(config_file) if config_file else None).web_port
     create_app(password_file=password_file, tokens_file=tokens_file).run(host=host, port=port)
     return 0
 
