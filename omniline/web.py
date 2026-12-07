@@ -49,7 +49,9 @@ def _error_logger(path: Path, verbosity: int) -> logging.Logger:
     os.close(descriptor)
     path.chmod(0o600)
     logger = logging.getLogger(f"omniline.web.error.{id(path)}.{id(object())}")
-    logger.setLevel({0: logging.CRITICAL, 1: logging.ERROR, 2: logging.ERROR, 3: logging.ERROR}[verbosity])
+    logger.setLevel(
+        {0: logging.CRITICAL, 1: logging.ERROR, 2: logging.ERROR, 3: logging.ERROR}[verbosity]
+    )
     logger.propagate = False
     handler = logging.FileHandler(path, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
