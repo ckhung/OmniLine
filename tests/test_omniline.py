@@ -392,9 +392,16 @@ def test_chat_activity_describes_group_member_changes():
         content_type=18,
         raw={"contentMetadata": {"NOTIFICATION_TYPE": "17", "MEMBER_MID": "u2"}},
     )
+    invited = uflMessage(
+        content_type=18,
+        raw={"contentMetadata": {"LOC_KEY": "C_GI", "LOC_ARGS": "u1\x1eu2"}},
+    )
 
     assert message_display_text(left, {CONTACT_MID: "Alice"}) == "Alice left the group"
     assert message_display_text(joined) == "u2 joined the group"
+    assert message_display_text(invited, {"u1": "Alice", "u2": "Bob"}) == (
+        "Alice invited Bob to the group"
+    )
 
 
 def test_cli_history_does_not_emit_raw_backend_payloads():

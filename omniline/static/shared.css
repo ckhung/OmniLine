@@ -1,5 +1,18 @@
 /* Shared structure, layout, and behavior. Theme files define only colors. */
 
+/* Layout invariants (do not break casually):
+   - body is a flex column with a DEFINITE height (100dvh, overflow hidden).
+     A definite height is what keeps the page itself unscrollable and the two
+     panes (.chat-list, .conversation) independently scrollable; reverting to
+     min-height or a 100vh calc re-couples their scrolling on mobile.
+   - 100dvh, not 100vh: mobile browsers resize the URL bar; 100vh overflows.
+   - overscroll-behavior: contain must sit on the element that is the actual
+     scroll container (.messages, .profile-content, .member-list); it does not
+     inherit, and on mobile an edge-scroll otherwise chains to the page,
+     scrolling the header away and triggering pull-to-refresh.
+   - The popup (.reaction-popup) is position:absolute; its container must have
+     position:relative. Currently that container is .message-meta. */
+
 * {
   box-sizing: border-box;
 }
@@ -11,6 +24,10 @@ body {
 
 body {
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--color-background);
   color: var(--color-text);
   font: 16px/1.45 system-ui, sans-serif;
@@ -64,8 +81,9 @@ button {
   display: grid;
   grid-template-columns: minmax(15rem, 28rem) 1fr;
   grid-template-rows: auto minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
   max-width: 90rem;
-  height: calc(100vh - 4.2rem);
   margin: auto;
 }
 
@@ -163,6 +181,7 @@ ol {
 .messages {
   min-height: 0;
   flex: 1;
+  overscroll-behavior: contain;
   overflow-y: auto;
   padding: 1.5rem;
 }
@@ -170,6 +189,17 @@ ol {
 .message {
   max-width: min(45rem, 82%);
   margin: 0 0 1rem;
+}
+
+.message-head {
+  /* Timestamp first (left), sender second; outgoing messages right-align. */
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.message.outgoing .message-head {
+  justify-content: flex-end;
 }
 
 .message p {
@@ -183,6 +213,7 @@ ol {
 
 .message-meta {
   display: flex;
+  position: relative;
   justify-content: space-between;
   gap: 1rem;
 }
@@ -200,6 +231,20 @@ ol {
   border-left: 2px solid var(--color-accent);
   color: var(--color-muted);
   font-size: 0.8rem;
+}
+
+/* Inside the popup, keep the server-side styles but separate the two
+   lists visually: existing reactions stay left-aligned, the placement
+   form is indented and divided. */
+.reaction-popup .reaction-details {
+  /* Popup lists are intentionally distinct: details stay left-aligned,
+     the placement form is indented and divided by a dashed border. */
+  margin: 0 0 0.4rem;
+}
+
+.reaction-popup .reaction-form {
+  padding: 0.5rem 0 0 1.5rem;
+  border-top: 1px dashed var(--color-border);
 }
 
 .reaction-popup {
@@ -222,10 +267,6 @@ ol {
 .reaction-popup[hidden],
 .async-status:empty {
   display: none;
-}
-
-.reactions {
-  position: relative;
 }
 
 .composer,
@@ -355,6 +396,7 @@ time {
 
 .profile-content,
 .member-list {
+  overscroll-behavior: contain;
   overflow-y: auto;
   padding: 1.5rem;
 }
@@ -391,19 +433,21 @@ time {
 }
 
 @media (max-width: 700px) {
+  /* One pane at a time; data-selected toggles which is shown. Both panes
+   need a definite height chain (messenger 100% of the flex item) so their
+   internal overflow-y works instead of growing the page. */
   .site-header {
     padding: 0.7rem 0.9rem;
   }
 
   .messenger {
     display: block;
-    height: calc(100vh - 3.8rem);
+    height: 100%;
   }
 
   .chat-list,
   .conversation {
     height: 100%;
-    overscroll-behavior: contain;
     touch-action: pan-y;
   }
 

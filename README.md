@@ -249,6 +249,37 @@ After five failed attempts, further attempts are rejected until the five-minute 
 
 Successful sessions expire after the configured absolute lifetime; ordinary browsing does not extend that lifetime indefinitely.
 
+### Error-log verbosity
+
+The default error log records concise, actionable error summaries. Increase
+verbosity with repeatable `-v` flags:
+
+```bash
+omniline web -v    # concise operational errors
+omniline web -vv   # more diagnostic context
+omniline web -vvv  # include Python tracebacks
+```
+
+The levels are:
+
+- `0`: suppress ordinary request errors; retain only critical log records;
+- `1`: concise operational error summaries (default);
+- `2`: diagnostic summaries with sanitized token-file state;
+- `3`: summaries plus full Python tracebacks.
+
+Level `0` can be selected with `OMNILINE_ERROR_VERBOSITY=0` when running the
+development server or Gunicorn.
+
+For Gunicorn, use the environment variable:
+
+```bash
+OMNILINE_ERROR_VERBOSITY=3 gunicorn ... omniline.web:app
+```
+
+Or pass `error_verbosity=3` through the `create_app(...)` factory target.
+An expired 24-hour Flask session should normally redirect to the login page;
+verbosity `3` helps distinguish that path from a backend or worker failure.
+
 ### Local HTTP versus public deployment
 
 The built-in Flask server is intended for local development and testing:

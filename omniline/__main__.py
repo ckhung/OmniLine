@@ -31,6 +31,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="development-server port (overrides [web].port)",
     )
+    web.add_argument(
+        "-v",
+        "--verbose",
+        action="count",
+        default=None,
+        help="increase error-log verbosity (repeat up to -vvv)",
+    )
     web_commands = web.add_subparsers(dest="web_command")
     web_commands.add_parser("passwd", help="create or change the web password")
     web.add_argument(
@@ -88,6 +95,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
                 password_file=args.password_file,
                 tokens_file=args.tokens_file,
                 config_file=args.config,
+                error_verbosity=args.verbose,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"omniline: cannot run web frontend: {exc}", file=sys.stderr)

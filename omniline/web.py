@@ -42,19 +42,40 @@ from .ufl import TAIPEI, profile_info, sort_chats, uflChat, uflContact
 from .web_auth import ensure_csrf_token, initialize_auth, install_auth, require_csrf_token
 
 
-def _error_logger(path: Path) -> logging.Logger:
+def _error_logger(path: Path, verbosity: int) -> logging.Logger:
     """Create a private per-application error logger."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     os.close(descriptor)
     path.chmod(0o600)
     logger = logging.getLogger(f"omniline.web.error.{id(path)}.{id(object())}")
-    logger.setLevel(logging.ERROR)
+    logger.setLevel({0: logging.CRITICAL, 1: logging.ERROR, 2: logging.ERROR, 3: logging.ERROR}[verbosity])
     logger.propagate = False
     handler = logging.FileHandler(path, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logger.addHandler(handler)
     return logger
+
+
+def _error_summary(exc: Exception, *, media: bool = False) -> str:
+    """Return a concise, actionable, non-sensitive backend error summary."""
+    if isinstance(exc, LineApiError):
+        code = getattr(exc, "code", None)
+        if code == 119:
+            return "LINE session requires token refresh (code 119); restart or log in again"
+        suffix = f" (code {code})" if code is not None else ""
+        return "LINE API request failed" + suffix
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if media and status == 401:
+        return "media download unauthorized (HTTP 401); use OkLine sealed-media support"
+    if status is not None:
+        return f"backend request failed (HTTP {status})"
+    if isinstance(exc, OSError):
+        return f"local I/O error: {exc.__class__.__name__}"
+    if isinstance(exc, ValueError):
+        return f"invalid data: {str(exc)[:160]}"
+    return f"{exc.__class__.__name__}: {str(exc)[:160]}"
 
 
 def create_app(
@@ -63,15 +84,23 @@ def create_app(
     *,
     api: Any | None = None,
     tokens_file: str | Path | None = None,
+    error_verbosity: int | None = None,
 ) -> Flask:
     """Create the authenticated OmniLine web application."""
     app = Flask(__name__)
     tokens_file = tokens_file or os.environ.get("OMNILINE_TOKENS_FILE")
     password_file = password_file or os.environ.get("OMNILINE_PASSWORD_FILE")
+    configured_verbosity = (
+        error_verbosity
+        if error_verbosity is not None
+        else int(os.environ.get("OMNILINE_ERROR_VERBOSITY", "1"))
+    )
+    if configured_verbosity not in range(4):
+        raise ValueError("error verbosity must be between 0 and 3")
     error_log = (
         expand_user_path(auth_dir) if auth_dir else user_home() / ".omniline"
     ) / "error.log"
-    error_logger = _error_logger(error_log)
+    error_logger = _error_logger(error_log, configured_verbosity)
     config = load_config()
     auth_root = expand_user_path(auth_dir) if auth_dir else None
     access_log = auth_root / "access.log" if auth_root else config.web_access_log
@@ -167,19 +196,25 @@ def create_app(
             }
         except OSError:
             token_file_state = {"exists": False}
-        error_logger.exception(
-            "web request failed path=%s tokens_file=%s token_file_state=%s "
-            "access_token_present=%s refresh_token_present=%s mid_present=%s "
-            "token_issue_time=%s okline_module=%s",
-            request.path,
-            token_path,
-            token_file_state,
-            bool(getattr(tokens, "access_token", None)),
-            bool(getattr(tokens, "refresh_token", None)),
-            bool(getattr(tokens, "mid", None)),
-            getattr(tokens, "token_issue_time_epoch_sec", None),
-            getattr(getattr(api, "__class__", None), "__module__", None),
-        )
+        log = error_logger.exception if configured_verbosity == 3 else error_logger.error
+        summary = _error_summary(exc, media=media)
+        if configured_verbosity >= 2:
+            log(
+                "web request failed path=%s error=%s tokens_file=%s token_file_state=%s "
+                "access_token_present=%s refresh_token_present=%s mid_present=%s "
+                "token_issue_time=%s okline_module=%s",
+                request.path,
+                summary,
+                token_path,
+                token_file_state,
+                bool(getattr(tokens, "access_token", None)),
+                bool(getattr(tokens, "refresh_token", None)),
+                bool(getattr(tokens, "mid", None)),
+                getattr(tokens, "token_issue_time_epoch_sec", None),
+                getattr(getattr(api, "__class__", None), "__module__", None),
+            )
+        else:
+            log("web request failed path=%s error=%s", request.path, summary)
         return ("media unavailable", 404) if media else (render_template("error.html"), 503)
 
     @app.context_processor
@@ -484,6 +519,7 @@ def run_web(
     password_file: str | Path | None = None,
     tokens_file: str | Path | None = None,
     config_file: str | Path | None = None,
+    error_verbosity: int | None = None,
 ) -> int:
     """Run the development server or initialize web authentication."""
     if passwd:
@@ -491,7 +527,11 @@ def run_web(
         return 0
     if port is None:
         port = load_config(str(config_file) if config_file else None).web_port
-    create_app(password_file=password_file, tokens_file=tokens_file).run(host=host, port=port)
+    create_app(
+        password_file=password_file,
+        tokens_file=tokens_file,
+        error_verbosity=error_verbosity,
+    ).run(host=host, port=port)
     return 0
 
 

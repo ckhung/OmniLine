@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from omniline.__main__ import _build_parser
-from omniline.web import create_app
+from omniline.web import _error_summary, create_app
 from omniline.web_auth import hash_password, verify_password
 
 CONTACT_MID = "u" + "1" * 32
@@ -24,6 +24,16 @@ def test_password_hash_verification() -> None:
     assert verify_password("correct", encoded.encode("ascii"))
     assert not verify_password("wrong", encoded.encode("ascii"))
     assert not verify_password("correct", b"not-a-valid-hash")
+
+
+def test_web_error_summary_is_short_and_actionable() -> None:
+    error = RuntimeError("full backend URL and private payload")
+    error.response = SimpleNamespace(status_code=401)  # type: ignore[attr-defined]
+
+    assert _error_summary(error, media=True) == (
+        "media download unauthorized (HTTP 401); use OkLine sealed-media support"
+    )
+    assert _error_summary(ValueError("bad field")) == "invalid data: bad field"
 
 
 def test_login_rejects_wrong_password_and_accepts_correct_password(tmp_path: Path) -> None:
@@ -95,6 +105,7 @@ def test_web_parser_accepts_temporary_password_file() -> None:
     assert args.password_file == "/tmp/password.hash"
     assert args.tokens_file == "/tmp/tokens.json"
     assert _build_parser().parse_args(["web", "passwd"]).web_command == "passwd"
+    assert _build_parser().parse_args(["web", "-vvv"]).verbose == 3
 
 
 class WebApi:
@@ -202,6 +213,8 @@ def test_web_message_forms_send_reply_and_react(tmp_path: Path) -> None:
         },
     )
     assert response.status_code == 303
+    assert "reply_to" not in response.headers["Location"]
+    assert "#" not in response.headers["Location"]
     response = client.post(
         f"/chat/{GROUP_MID}/react",
         data={"csrf_token": csrf_token, "message_id": MESSAGE_ID, "reaction": "LOVE"},

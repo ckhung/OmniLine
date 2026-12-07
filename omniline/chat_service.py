@@ -89,7 +89,9 @@ def _chat_event_text(message: uflMessage, names: dict[str, str] | None = None) -
     if key in {"C_MR", "A_MR"} or notification == "19":
         return f"{person} was removed from the group"
     if key in {"C_GI", "A_GI"}:
-        return f"{person} was invited to the group"
+        inviter = subject.get(args[0], args[0] if args else "Someone")
+        invitee = subject.get(args[1], args[1] if len(args) > 1 else "someone")
+        return f"{inviter} invited {invitee} to the group"
     if key:
         return f"[chat activity: {key}]"
     if notification:
