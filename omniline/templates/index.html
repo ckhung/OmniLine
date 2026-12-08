@@ -135,10 +135,18 @@
       {% endif %}
     </section>
     <section class="chat-list" aria-labelledby="chat-list-heading">
-      <h2 id="chat-list-heading">Chats</h2>
-      {% if chats %}
+      <header class="chat-list-header">
+        <h2 id="chat-list-heading">Chats</h2>
+        <nav class="chat-filters" aria-label="Filter chats by type">
+          {% for value, label in chat_types.items() %}
+          <a href="{{ url_for(request.endpoint, chat_type=value, theme=theme, **request.view_args) }}"{% if value == chat_filter %} aria-current="true"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+      </header>
+      {% set visible_chats = chats|filter_chats %}
+      {% if visible_chats %}
       <ul>
-        {% for chat in chats %}
+        {% for chat in visible_chats %}
         <li class="chat-row{% if selected and chat.id == selected.id %} selected{% endif %}" data-chat-id="{{ chat.id }}">
           <a href="{{ url_for('chat_view', chat_id=chat.id, theme=theme) }}">
             <span class="chat-name">{% if chat.pinned %}★ {% endif %}{{ chat.name or chat.id }}</span>
@@ -148,7 +156,7 @@
         </li>
         {% endfor %}
       </ul>
-      {% else %}<p class="empty">No conversations.</p>{% endif %}
+      {% else %}<p class="empty">{{ 'No conversations.' if chat_filter == 'all' else 'No conversations of this type.' }}</p>{% endif %}
     </section>
   </main>
 </body>

@@ -123,6 +123,8 @@ The web interface is server-rendered and remains usable when JavaScript is disab
 - On narrow screens, selecting a chat displays the conversation; the chat list is available through the normal navigation flow.
 - Text browsers such as `lynx` and `w3m` display the conversation before the chat list so that the useful content is reached first.
 - Recent history is bounded by the configured history limit; the web interface does not imply that all historical messages are loaded.
+- Filter the sidebar with **All**, **PMs**, **Groups**, or **Official accounts**. PMs exclude contacts identified as official accounts by LINE's `capableBuddy` flag; missing flags are treated as false.
+- Filters include pinned chats and persist through navigation and message actions. They work without JavaScript and do not change notification totals or restrict chat access. They appear beside the Chats heading when space allows and wrap below it on narrower screens.
 
 ### Reading messages
 

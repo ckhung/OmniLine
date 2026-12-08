@@ -8,7 +8,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    Response,
+    abort,
+    has_request_context,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from markupsafe import Markup, escape
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -219,10 +229,53 @@ def create_app(
             log("web request failed path=%s error=%s", request.path, summary)
         return ("media unavailable", 404) if media else (render_template("error.html"), 503)
 
+    chat_types = {
+        "all": "All",
+        "pm": "PMs",
+        "group": "Groups",
+        "official": "Official accounts",
+    }
+
+    def chat_filter() -> str:
+        value = request.args.get("chat_type", "all")
+        return value if value in chat_types else "all"
+
+    @app.url_defaults
+    def preserve_chat_filter(endpoint: str, values: dict[str, Any]) -> None:
+        if has_request_context() and endpoint in {
+            "index",
+            "chat_view",
+            "chat_profile",
+            "chat_members",
+            "send_chat_message",
+            "react_chat_message",
+            "unsend_chat_message",
+        }:
+            if chat_filter() != "all":
+                values.setdefault("chat_type", chat_filter())
+
+    @app.template_filter("filter_chats")
+    def filter_chats(available: list[uflChat]) -> list[uflChat]:
+        selected_type = chat_filter()
+        if selected_type == "all":
+            return available
+        filtered = []
+        for chat in available:
+            if chat.kind == "group":
+                category = "group"
+            else:
+                contact = Contact.from_dict(getattr(chat, "raw", {}))
+                category = "official" if contact.is_official else "pm"
+            if category == selected_type:
+                filtered.append(chat)
+        return filtered
+
     @app.context_processor
     def common_template_values() -> dict[str, Any]:
         return {
             "theme": "light" if request.args.get("theme") == "light" else "dark",
+            "chat_types": chat_types,
+            "chat_filter": chat_filter(),
             "message_display_text": message_display_text,
             "profile_info": profile_info,
             "profile_picture_url": profile_picture_url,
