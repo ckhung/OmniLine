@@ -135,12 +135,14 @@
       {% endif %}
     </section>
     <section class="chat-list" aria-labelledby="chat-list-heading">
-      <h2 id="chat-list-heading">Chats</h2>
-      <nav class="chat-filters" aria-label="Filter chats by type">
-        {% for value, label in chat_types.items() %}
-        <a href="{{ url_for(request.endpoint, chat_type=value, theme=theme, **request.view_args) }}"{% if value == chat_filter %} aria-current="true"{% endif %}>{{ label }}</a>
-        {% endfor %}
-      </nav>
+      <header class="chat-list-header">
+        <h2 id="chat-list-heading">Chats</h2>
+        <nav class="chat-filters" aria-label="Filter chats by type">
+          {% for value, label in chat_types.items() %}
+          <a href="{{ url_for(request.endpoint, chat_type=value, theme=theme, **request.view_args) }}"{% if value == chat_filter %} aria-current="true"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+      </header>
       {% set visible_chats = chats|filter_chats %}
       {% if visible_chats %}
       <ul>

@@ -127,6 +127,18 @@ class ChatFilterTests(unittest.TestCase):
                 )
         self.assertEqual(self.page("/").rows, expected["all"])
 
+    def test_heading_and_filters_share_header(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        header = (
+            response.get_data(as_text=True)
+            .split('<header class="chat-list-header">', 1)[1]
+            .split("</header>", 1)[0]
+        )
+        self.assertIn('<h2 id="chat-list-heading">Chats</h2>', header)
+        self.assertIn('<nav class="chat-filters"', header)
+        self.assertEqual(header.count("<a "), 4)
+
     def test_unknown_filter_defaults_to_all(self):
         self.assertEqual(self.page("/?chat_type=invalid").rows, self.page("/").rows)
 
