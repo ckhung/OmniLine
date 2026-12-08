@@ -284,6 +284,25 @@ def test_mobile_back_link_returns_to_chat_list_with_same_theme(tmp_path: Path) -
     assert b'href="#conversation-heading"' in index.data
 
 
+def test_compact_header_keeps_full_chat_name_and_type(tmp_path: Path) -> None:
+    _auth_files(tmp_path, "correct")
+    api = WebApi()
+    name = "Long chat name " * 20
+    api.get_chats = lambda mids: {"chats": [{"chatMid": GROUP_MID, "chatName": name}]}
+    client = create_app(tmp_path, api=api).test_client()
+    client.post("/login", data={"password": "correct"})
+
+    response = client.get(f"/chat/{GROUP_MID}")
+    assert response.status_code == 200
+    header = response.data.split(b'<header class="conversation-header">', 1)[1].split(
+        b"</header>", 1
+    )[0]
+    assert header.index(b'class="back-link"') < header.index(b'id="conversation-heading"')
+    assert name.encode() in header
+    assert b"<p>group" in header
+    assert b"members</a>" in header
+
+
 def test_notifications_endpoint_returns_unread_snapshot(tmp_path: Path) -> None:
     _auth_files(tmp_path, "correct")
     client = create_app(tmp_path, api=WebApi()).test_client()

@@ -454,8 +454,37 @@ time {
     display: none;
   }
 
+  .conversation-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
+  }
+
   .back-link {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    white-space: nowrap;
+  }
+
+  .conversation-header h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .conversation-title-link {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .conversation-header p {
+    grid-column: 2;
+    font-size: 0.8rem;
   }
 
   .messages {
