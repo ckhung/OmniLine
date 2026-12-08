@@ -431,21 +431,18 @@ time {
 }
 
 @media (max-width: 700px) {
-  /* One pane at a time; data-selected toggles which is shown. Both panes
-   need a definite height chain (messenger 100% of the flex item) so their
-   internal overflow-y works instead of growing the page. */
+  /* Keep the shortcut in its own row so the visible pane fits below it. */
   .site-header {
     padding: 0.7rem 0.9rem;
   }
 
   .messenger {
-    display: block;
-    height: 100%;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .chat-list,
   .conversation {
-    height: 100%;
+    grid-column: 1;
     touch-action: pan-y;
   }
 

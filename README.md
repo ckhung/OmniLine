@@ -120,7 +120,7 @@ The web interface is server-rendered and remains usable when JavaScript is disab
 - The chat list is on the left in graphical browsers.
 - The selected conversation is on the right.
 - Chats are ordered by most recent activity. Pinned chats remain in a separate pinned section at the top, also ordered by recent activity.
-- On narrow screens, selecting a chat displays the conversation; the chat list is available through the normal navigation flow.
+- On narrow screens, selecting a chat displays the conversation. Use **← Chats** in the conversation header to return to the chat list with the same theme; the link also appears in profile and member views. **Jump to conversation** is an in-page accessibility shortcut, not a back link.
 - Text browsers such as `lynx` and `w3m` display the conversation before the chat list so that the useful content is reached first.
 - Recent history is bounded by the configured history limit; the web interface does not imply that all historical messages are loaded.
 
