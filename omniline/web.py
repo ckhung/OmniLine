@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Any
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
@@ -146,9 +149,28 @@ def create_app(
         app.config["OMNILINE_API"] = selected
         return selected
 
+    chat_cache_lock = Lock()
+    cached_api: Any = None
+    cached_mid: str | None = None
+    cached_chats: list[uflChat] = []
+    chat_cache_expires = 0.0
+
     def chats() -> list[uflChat]:
-        result = list_chats(backend())
-        app.config["OMNILINE_CHAT_IDS"] = [chat.id for chat in result]
+        nonlocal cached_api, cached_mid, cached_chats, chat_cache_expires
+        selected_api = backend()
+        mid = getattr(getattr(selected_api, "tokens", None), "mid", None)
+        with chat_cache_lock:
+            if (
+                cached_api is not selected_api
+                or cached_mid != mid
+                or monotonic() >= chat_cache_expires
+            ):
+                loaded = list_chats(selected_api)
+                cached_chats = deepcopy(loaded)
+                cached_api, cached_mid = selected_api, mid
+                # shortcut: listing metadata can lag 30s; use event invalidation if needed.
+                chat_cache_expires = monotonic() + 30
+            result = deepcopy(cached_chats)
         config = load_config()
         for chat in result:
             chat.pinned = chat.id in config.pinned_chats
@@ -244,27 +266,16 @@ def create_app(
     def notifications():
         """Return a small authenticated unread-count snapshot for polling."""
         try:
-            chat_ids = app.config.get("OMNILINE_CHAT_IDS")
-            if not chat_ids:
-                chat_list = chats()
-                snapshot = [
-                    {
-                        "id": chat.id,
-                        "unread_count": chat.unread_count or 0,
-                        "last_message_time": chat.last_message_time,
-                    }
-                    for chat in chat_list
-                ]
-            else:
-                boxes = message_boxes_by_id(backend(), chat_ids)
-                snapshot = [
-                    {
-                        "id": chat_id,
-                        "unread_count": uflChat.unread_from_box(boxes.get(chat_id)) or 0,
-                        "last_message_time": uflChat.last_time_from_box(boxes.get(chat_id)),
-                    }
-                    for chat_id in chat_ids
-                ]
+            chat_ids = [chat.id for chat in chats()]
+            boxes = message_boxes_by_id(backend(), chat_ids)
+            snapshot = [
+                {
+                    "id": chat_id,
+                    "unread_count": uflChat.unread_from_box(boxes.get(chat_id)) or 0,
+                    "last_message_time": uflChat.last_time_from_box(boxes.get(chat_id)),
+                }
+                for chat_id in chat_ids
+            ]
             return jsonify(
                 chats=snapshot,
                 total_unread=sum(item["unread_count"] for item in snapshot),

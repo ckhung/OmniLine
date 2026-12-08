@@ -123,6 +123,8 @@ The web interface is server-rendered and remains usable when JavaScript is disab
 - On narrow screens, selecting a chat displays the conversation; the chat list is available through the normal navigation flow.
 - Text browsers such as `lynx` and `w3m` display the conversation before the chat list so that the useful content is reached first.
 - Recent history is bounded by the configured history limit; the web interface does not imply that all historical messages are loaded.
+- The web app reuses its contact/group listing for up to 30 seconds to avoid reloading the entire sidebar on every conversation and media request. Changing the LINE client or account invalidates the cache. Each worker keeps its own cache.
+- Sidebar names, order, counts, and membership can briefly lag. Message history and media authorization checks still use fresh LINE responses; notification polling fetches fresh unread counts. Cold loads and loads after cache expiry rebuild the listing.
 
 ### Reading messages
 
