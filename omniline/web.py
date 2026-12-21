@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from okline.entities import Contact
 from okline.exceptions import LineApiError
+from okline.hmac_signer import HmacSignerError
 
 from .chat_service import (
     REACTION_SYMBOLS,
@@ -80,6 +83,40 @@ def _error_summary(exc: Exception, *, media: bool = False) -> str:
     return f"{exc.__class__.__name__}: {str(exc)[:160]}"
 
 
+class _RetryingBackend:
+    """Proxy one OkLine client and recreate it after a poisoned HMAC bridge.
+
+    Assumptions: HmacSignerError occurs before the gateway request is sent, and
+    one process owns the cached client. Under those conditions one retry is
+    safe and avoids modifying every service call individually. E2EE operations
+    are still retried through the same public client boundary; a second failure
+    is propagated rather than looping.
+    """
+
+    def __init__(self, get_backend: Any, reset_backend: Any) -> None:
+        self._get_backend = get_backend
+        self._reset_backend = reset_backend
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._get_backend(), name)
+        if not callable(attribute):
+            return attribute
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return getattr(self._get_backend(), name)(*args, **kwargs)
+            except HmacSignerError:
+                # OkLine's persistent Node/WASM signer can return Aborted()
+                # while remaining alive. Recreate the shared client once so a
+                # poisoned bridge does not make every later request fail.
+                with self._lock:
+                    self._reset_backend()
+                    return getattr(self._get_backend(), name)(*args, **kwargs)
+
+        return call
+
+
 def create_app(
     auth_dir: str | Path | None = None,
     password_file: str | Path | None = None,
@@ -118,7 +155,7 @@ def create_app(
     app.config["OMNILINE_API"] = api
     app.config["OMNILINE_INJECTED_API"] = api is not None
 
-    def backend() -> Any:
+    def _load_backend() -> Any:
         selected = app.config.get("OMNILINE_API")
         if selected is not None and app.config.get("OMNILINE_INJECTED_API"):
             return selected
@@ -145,6 +182,23 @@ def create_app(
             raise RuntimeError("session file has no access token; log in again")
         app.config["OMNILINE_API"] = selected
         return selected
+
+    def reset_backend() -> None:
+        """Close the cached client so its failed HMAC bridge is recreated."""
+        if app.config.get("OMNILINE_INJECTED_API"):
+            return
+        selected = app.config.get("OMNILINE_API")
+        if selected is not None:
+            selected.close()
+        app.config["OMNILINE_API"] = None
+        app.config.pop("OMNILINE_TOKENS_MTIME", None)
+
+    def backend() -> Any:
+        proxy = app.config.get("OMNILINE_BACKEND_PROXY")
+        if proxy is None:
+            proxy = _RetryingBackend(_load_backend, reset_backend)
+            app.config["OMNILINE_BACKEND_PROXY"] = proxy
+        return proxy
 
     def chats() -> list[uflChat]:
         result = list_chats(backend())
@@ -218,6 +272,13 @@ def create_app(
         else:
             log("web request failed path=%s error=%s", request.path, summary)
         return ("media unavailable", 404) if media else (render_template("error.html"), 503)
+
+    @app.errorhandler(Exception)
+    def unhandled_web_error(exc: Exception):
+        """Log unexpected route/template failures without exposing a traceback."""
+        if isinstance(exc, HTTPException):
+            return exc
+        return service_error(exc)
 
     @app.context_processor
     def common_template_values() -> dict[str, Any]:

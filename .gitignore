@@ -56,4 +56,6 @@ site/
 
 # ckhung's and Hermes agent's workspace
 AGENTS.md
+NOTES.md
+error.log
 worksp/

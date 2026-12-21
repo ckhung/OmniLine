@@ -2,8 +2,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from okline.hmac_signer import HmacSignerError
 from omniline.__main__ import _build_parser
-from omniline.web import _error_summary, create_app
+from omniline.web import _error_summary, _RetryingBackend, create_app
 from omniline.web_auth import hash_password, verify_password
 
 CONTACT_MID = "u" + "1" * 32
@@ -34,6 +35,31 @@ def test_web_error_summary_is_short_and_actionable() -> None:
         "media download unauthorized (HTTP 401); use OkLine sealed-media support"
     )
     assert _error_summary(ValueError("bad field")) == "invalid data: bad field"
+
+
+def test_backend_proxy_recreates_after_hmac_failure() -> None:
+    class Broken:
+        def fetch(self) -> str:
+            raise HmacSignerError("hmac failed: Aborted()")
+
+    class Working:
+        def fetch(self) -> str:
+            return "ok"
+
+    state: dict[str, object] = {"backend": Broken()}
+    resets = []
+
+    def get_backend() -> object:
+        return state["backend"]
+
+    def reset_backend() -> None:
+        resets.append(True)
+        state["backend"] = Working()
+
+    proxy = _RetryingBackend(get_backend, reset_backend)
+
+    assert proxy.fetch() == "ok"
+    assert resets == [True]
 
 
 def test_login_rejects_wrong_password_and_accepts_correct_password(tmp_path: Path) -> None:
