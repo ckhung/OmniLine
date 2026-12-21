@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 from typing import Any
 
@@ -16,10 +17,10 @@ REACTION_TYPES = {"NICE": 2, "LOVE": 3, "FUN": 4, "AMAZING": 5, "SAD": 6, "OMG":
 REACTION_SYMBOLS = {
     "NICE": "👍",
     "LOVE": "❤️",
-    "FUN": "😂",
+    "FUN": "😆",
     "AMAZING": "😮",
     "SAD": "😢",
-    "OMG": "😱",
+    "OMG": "🙏",
 }
 URL_PATTERN = re.compile(r"https?://[^\s<>()]+")
 
@@ -147,6 +148,15 @@ def send_message(
     if related_message_id:
         return api.reply_text(chat.id, text, related_message_id=related_message_id)
     return api.send_text(chat.id, text)
+
+
+def upload_file(api: Any, chat: uflChat, name: str, data: bytes) -> Any:
+    """Share raw file bytes: images as image messages, everything else as files."""
+    if not data:
+        raise ValueError("file is empty")
+    if (mimetypes.guess_type(name)[0] or "").startswith("image/"):
+        return api.send_image(chat.id, data, name=name)
+    return api.send_file(chat.id, data, name=name)
 
 
 def reaction_summary(message: uflMessage) -> list[dict[str, Any]]:

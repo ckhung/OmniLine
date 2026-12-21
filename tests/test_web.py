@@ -1,4 +1,5 @@
 import json
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -197,6 +198,12 @@ class WebApi:
     def unsend_message(self, message_id: str) -> None:
         self.calls.append(("unsend", message_id))
 
+    def send_image(self, chat_mid: str, file: bytes, *, name: str) -> None:
+        self.calls.append(("image", chat_mid, name, file))
+
+    def send_file(self, chat_mid: str, file: bytes, *, name: str) -> None:
+        self.calls.append(("file", chat_mid, name, file))
+
 
 def test_web_message_forms_send_reply_and_react(tmp_path: Path) -> None:
     _auth_files(tmp_path, "correct")
@@ -296,3 +303,38 @@ def test_notifications_endpoint_returns_unread_snapshot(tmp_path: Path) -> None:
     payload = response.get_json()
     assert payload["total_unread"] == 0
     assert {item["id"] for item in payload["chats"]} == {CONTACT_MID, GROUP_MID}
+
+
+def test_web_upload_form_shares_file_through_csrf_protected_route(tmp_path: Path) -> None:
+    _auth_files(tmp_path, "correct")
+    api = WebApi()
+    client = create_app(tmp_path, api=api).test_client()
+    client.post("/login", data={"password": "correct"})
+
+    page = client.get(f"/chat/{GROUP_MID}")
+    assert b'enctype="multipart/form-data"' in page.data
+    with client.session_transaction() as state:
+        csrf_token = state["csrf_token"]
+    upload = (BytesIO(b"%PDF-1.4"), "notes.pdf")
+    response = client.post(
+        f"/chat/{GROUP_MID}/upload",
+        data={"csrf_token": csrf_token, "theme": "dark", "file": upload},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 303
+    picture = (BytesIO(b"\x89PNG"), "photo.png")
+    client.post(
+        f"/chat/{GROUP_MID}/upload",
+        data={"csrf_token": csrf_token, "theme": "dark", "file": picture},
+        content_type="multipart/form-data",
+    )
+    assert api.calls[-2:] == [
+        ("file", GROUP_MID, "notes.pdf", b"%PDF-1.4"),
+        ("image", GROUP_MID, "photo.png", b"\x89PNG"),
+    ]
+    assert (
+        client.post(
+            f"/chat/{GROUP_MID}/upload", data={"file": (BytesIO(b"x"), "")}
+        ).status_code
+        == 400
+    )

@@ -11,7 +11,7 @@ from pathlib import Path
 from okline import OkLine
 from okline._util import reconfigure_stdout_utf8
 
-from .cli import run_history, run_list
+from .cli import run_history, run_list, run_upload
 from .config import AppConfig, init_user_directory, load_config
 from .tui import run_tui
 from .web import run_web
@@ -63,6 +63,10 @@ def _build_parser() -> argparse.ArgumentParser:
     history.add_argument("-n", type=int, default=None, help="maximum number of messages")
     history.add_argument("needle", help="substring of a chat MID or display name")
     history.add_argument("--tokens-file", default=None, help="session JSON file")
+    upload = commands.add_parser("upload", help="share a file to one chat")
+    upload.add_argument("needle", help="substring of a chat MID or display name")
+    upload.add_argument("path", help="file to share")
+    upload.add_argument("--tokens-file", default=None, help="session JSON file")
     return parser
 
 
@@ -126,6 +130,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
             return run_list(api, args)
         if args.command == "hist":
             return run_history(api, args)
+        if args.command == "upload":
+            return run_upload(api, args)
         raise ValueError("unsupported frontend command")
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"omniline: {exc}", file=sys.stderr)

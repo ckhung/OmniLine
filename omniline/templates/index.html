@@ -103,6 +103,13 @@
         {% if reply_target %}<a href="{{ url_for('chat_view', chat_id=selected.id, theme=theme) }}#composer">Cancel reply</a>{% endif %}
         <p class="async-status" role="status" aria-live="polite"></p>
       </form>
+      <form id="upload-form" class="reaction-form" method="post" enctype="multipart/form-data" action="{{ url_for('upload_chat_file', chat_id=selected.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="theme" value="{{ theme }}">
+        <label for="upload-file">Share a file</label>
+        <input id="upload-file" type="file" name="file" required>
+        <button type="submit">Upload</button>
+      </form>
       {% if reaction_target %}
       <form id="reaction-form" class="reaction-form" method="post" action="{{ url_for('react_chat_message', chat_id=selected.id) }}">
         {% if reaction_error %}<p class="form-error" role="alert">{{ reaction_error }}</p>{% endif %}

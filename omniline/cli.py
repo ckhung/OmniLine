@@ -6,9 +6,10 @@ import csv
 import json
 import sys
 from argparse import Namespace
+from pathlib import Path
 from typing import Any
 
-from .chat_service import find_chats, list_chats, recent_messages
+from .chat_service import find_chats, list_chats, recent_messages, upload_file
 from .ufl import sort_chats, uflChat
 
 
@@ -74,4 +75,21 @@ def run_history(
         write_matching_chats(matches, stream)
         return 0
     write_history(recent_messages(api, matches[0], args.n), stream)
+    return 0
+
+
+def run_upload(
+    api: Any, args: Namespace, stream: Any = sys.stdout, error: Any = sys.stderr
+) -> int:
+    matches = find_chats(list_chats(api), args.needle)
+    if not matches:
+        print(f'no chat matches "{args.needle}"', file=error)
+        return 1
+    if len(matches) > 1:
+        print("ambiguous chat; refine the needle:", file=error)
+        write_matching_chats(matches, error)
+        return 1
+    path = Path(args.path)
+    upload_file(api, matches[0], path.name, path.read_bytes())
+    print(f"uploaded {path.name} to {matches[0].name}", file=stream)
     return 0

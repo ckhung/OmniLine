@@ -37,6 +37,7 @@ from .chat_service import (
     resolve_contact_names,
     send_message,
     sticker_reference,
+    upload_file,
 )
 from .chat_service import first_url as _first_url
 from .config import AppConfig, load_config
@@ -294,6 +295,15 @@ class TuiState:
         self.compose_buffer.reset()
         self.invalidate()
 
+    def begin_upload(self) -> None:
+        """Open the compose overlay as a file-path prompt for the selected chat."""
+        if self.mode != "content" or self.selected_chat is None:
+            return
+        self.compose_mode = "upload"
+        self.compose_confirm = False
+        self.compose_buffer.reset()
+        self.invalidate()
+
     def submit_compose(self) -> None:
         """Advance compose input to confirmation, or cancel blank input."""
         if not self.compose_buffer.text.strip():
@@ -306,7 +316,7 @@ class TuiState:
             self.confirm_compose()
 
     def confirm_compose(self) -> None:
-        if self.compose_mode not in {"new", "reply"}:
+        if self.compose_mode not in {"new", "reply", "upload"}:
             return
         chat = self.selected_chat
         if chat is None:
@@ -314,9 +324,14 @@ class TuiState:
         reply_id = self.reply_targets.get(self.content_cursor_line)
         text = self.compose_buffer.text
         try:
-            send_message(self.api, chat, text, reply_id)
+            if self.compose_mode == "upload":
+                path = Path(text.strip()).expanduser()
+                upload_file(self.api, chat, path.name, path.read_bytes())
+            else:
+                send_message(self.api, chat, text, reply_id)
         except (OSError, RuntimeError, ValueError) as exc:
-            self.status_error = f"Message not sent: {exc}"
+            label = "File not sent" if self.compose_mode == "upload" else "Message not sent"
+            self.status_error = f"{label}: {exc}"
             self.invalidate()
             return
         self.status_error = None
@@ -658,7 +673,12 @@ class TuiState:
                 "[/]: choose   Enter: apply   Esc: cancel"
             )
         if self.compose_mode:
-            return (
+            prefix = (
+                "Upload path: "
+                if self.compose_mode == "upload" and not self.compose_confirm
+                else ""
+            )
+            return prefix + (
                 "y: confirm send   n/Esc: cancel"
                 if self.compose_confirm
                 else "Enter: confirm   Esc: cancel"
@@ -671,7 +691,7 @@ class TuiState:
             return "P: pin/unpin   h/Left/Esc: back"
         if self.status_error:
             return self.status_error
-        return "/ search   Enter: open URL   n: next, p: previous   R: send/reply   h/Left/Esc: chats   q: quit"
+        return "/ search   Enter: open URL   n: next, p: previous   R: send/reply   U: upload   h/Left/Esc: chats   q: quit"
 
 
 def _key_bindings(
@@ -897,6 +917,12 @@ def _key_bindings(
     @keys.add("R", filter=content_active)
     def _compose(event: Any) -> None:
         state.compose_message()
+        if state.compose_mode:
+            focus_compose(event)
+
+    @keys.add("U", filter=content_active)
+    def _upload(event: Any) -> None:
+        state.begin_upload()
         if state.compose_mode:
             focus_compose(event)
 

@@ -37,6 +37,7 @@ from .chat_service import (
     send_message,
     sticker_reference,
     unsend_message,
+    upload_file,
     url_matches,
 )
 from .config import load_config
@@ -436,6 +437,25 @@ def create_app(
             if reply_to and not any(message.id == reply_to for message in messages):
                 abort(404)
             send_message(backend(), selected, request.form.get("text", ""), reply_to)
+        except (LineApiError, OSError, RuntimeError) as exc:
+            return service_error(exc)
+        except ValueError as exc:
+            return redirect(
+                url_for("chat_view", chat_id=chat_id, theme=theme, send_error=str(exc)),
+                code=303,
+            )
+        return redirect(url_for("chat_view", chat_id=chat_id, theme=theme), code=303)
+
+    @app.route("/chat/<path:chat_id>/upload", methods=["POST"])
+    def upload_chat_file(chat_id: str):
+        require_csrf_token()
+        theme = request.form.get("theme") or "dark"
+        try:
+            selected = selected_chat(chat_id, chats())
+            upload = request.files.get("file")
+            if upload is None or not upload.filename:
+                raise ValueError("choose a file to upload")
+            upload_file(backend(), selected, upload.filename, upload.read())
         except (LineApiError, OSError, RuntimeError) as exc:
             return service_error(exc)
         except ValueError as exc:

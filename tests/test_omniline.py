@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
+
+import pytest
 
 from okline.entities import Contact
 from omniline.chat_service import (
@@ -24,9 +28,10 @@ from omniline.chat_service import (
     send_message,
     sticker_reference,
     unsend_message,
+    upload_file,
     url_matches,
 )
-from omniline.cli import write_history
+from omniline.cli import run_upload, write_history
 from omniline.tui import TuiState, _first_url, _wrap_display_cells
 from omniline.ufl import (
     profile_info,
@@ -478,3 +483,79 @@ def test_filtered_list_can_be_restored_and_counts_refreshed():
 
     assert state.query == ""
     assert state.chats[0].unread_count == 2
+
+
+def test_upload_file_routes_images_and_files_and_rejects_empty():
+    calls: list[tuple] = []
+    api = SimpleNamespace(
+        send_image=lambda mid, data, name: calls.append(("image", mid, name, data)),
+        send_file=lambda mid, data, name: calls.append(("file", mid, name, data)),
+    )
+    chat = uflGroup(GROUP_MID, "Hiking")
+
+    upload_file(api, chat, "a.jpg", b"jpg")
+    upload_file(api, chat, "a.pdf", b"pdf")
+    with pytest.raises(ValueError):
+        upload_file(api, chat, "empty.txt", b"")
+
+    assert calls == [
+        ("image", GROUP_MID, "a.jpg", b"jpg"),
+        ("file", GROUP_MID, "a.pdf", b"pdf"),
+    ]
+
+
+def test_cli_upload_refuses_ambiguous_match_and_reports_success(tmp_path: Path):
+    sent: list[tuple] = []
+    api = SimpleNamespace(
+        send_file=lambda mid, data, name: sent.append((mid, name, data)),
+        send_image=lambda mid, data, name: sent.append((mid, name, data)),
+    )
+    target = tmp_path / "report.txt"
+    target.write_bytes(b"hello")
+    chats = [uflGroup(GROUP_MID, "Hiking"), uflGroup("c" + "9" * 32, "Hiking club")]
+    args = SimpleNamespace(needle="Hiking", path=str(target))
+    error, out = StringIO(), StringIO()
+    with patch("omniline.cli.list_chats", return_value=chats):
+        assert run_upload(api, args, out, error) == 1
+    assert sent == []
+    chats = chats[:1]
+    with patch("omniline.cli.list_chats", return_value=chats):
+        assert run_upload(api, args, out, error) == 0
+    assert sent == [(GROUP_MID, "report.txt", b"hello")]
+    assert out.getvalue() == "uploaded report.txt to Hiking\n"
+
+
+def test_tui_upload_prompt_sends_file_at_selected_chat(tmp_path: Path):
+    sent: list[tuple] = []
+    api = SimpleNamespace(send_file=lambda mid, data, name: sent.append((mid, name, data)))
+    target = tmp_path / "minutes.pdf"
+    target.write_bytes(b"%PDF")
+    state = TuiState(api=api, chats=[])
+    state.selected_chat = uflGroup(GROUP_MID, "Hiking")
+    state.mode = "content"
+    state.enter_content = lambda: None  # type: ignore[method-assign]
+
+    state.begin_upload()
+    assert state.compose_mode == "upload"
+    assert state.status_text().startswith("Upload path: ")
+    state.compose_buffer.text = str(target)
+    state.submit_compose()
+    assert state.compose_confirm
+    state.confirm_compose()
+
+    assert sent == [(GROUP_MID, "minutes.pdf", b"%PDF")]
+    assert state.compose_mode is None
+
+
+def test_tui_upload_reports_missing_file_without_sending(tmp_path: Path):
+    api = SimpleNamespace(send_file=lambda *args, **kwargs: pytest.fail("must not send"))
+    state = TuiState(api=api, chats=[])
+    state.selected_chat = uflGroup(GROUP_MID, "Hiking")
+    state.mode = "content"
+    state.enter_content = lambda: None  # type: ignore[method-assign]
+    state.begin_upload()
+    state.compose_buffer.text = str(tmp_path / "missing.bin")
+    state.submit_compose()
+    state.confirm_compose()
+    assert state.status_error and state.status_error.startswith("File not sent")
+    assert state.compose_mode == "upload"

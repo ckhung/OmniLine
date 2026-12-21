@@ -140,6 +140,12 @@ At the bottom of a conversation, use the “Write a message” text box. The sma
 
 The ordinary HTML form remains available as a fallback. If JavaScript is enabled, the message is submitted asynchronously and the conversation is updated without a full-page reload.
 
+### Sharing files
+
+Use the `Upload` form below the message composer. Choose a local file with the browser's file picker and select `Upload`. Images are sent as image messages; other files are sent as files.
+
+The form is an ordinary multipart HTML form, so it also works in text browsers that can submit file fields. Errors, such as an empty file, are shown above the composer.
+
 ### Replying
 
 Select `Reply` beside a message. The composer identifies the message being answered. Write the reply and use the same blue arrow button. Select `Cancel reply` to leave reply mode.
@@ -203,9 +209,10 @@ The full-screen layout has a chat list on the left and the selected chat or prof
 
 - List mode: navigate chats, search, open a chat, open a profile, refresh unread counts, and quit.
 - Profile mode: view chat information, pin or unpin the chat, and return.
-- Content mode: navigate and search messages, move between search matches, open the first URL on the current line, compose a new message or reply, react to a message, and return.
+- Content mode: navigate and search messages, move between search matches, open the first URL on the current line, compose a new message or reply, react to a message, share a file with `U`, and return.
 - In reaction mode, `[` and `]` choose a reaction and `Enter` applies it.
 - Search and compose overlays accept text, submission, and cancellation using the displayed keys.
+- File sharing: press `U` in content mode, type the path of a local file, press `Enter`, then `y` to send it to the selected chat. `Esc` cancels. Images are sent as images; other files are sent as files.
 
 Important settings are in `~/.omniline/config.toml`: token-file path, pinned chats, history limit, TUI theme, and conservative sending options. Dark and light themes are stored under the corresponding `themes/` directory.
 
@@ -218,6 +225,14 @@ The CLI is intentionally small and is mainly useful for diagnostics and testing.
 ```bash
 omniline cli --help
 ```
+
+To share a file to one chat, give a unique substring of the chat name (or MID) and the path of the file:
+
+```bash
+omniline cli upload "Hiking" ./notes.pdf
+```
+
+If the substring matches more than one chat, nothing is sent and the candidates are listed.
 
 ## Security
 
